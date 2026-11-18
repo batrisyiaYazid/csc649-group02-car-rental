@@ -1,7 +1,7 @@
 # Title : Car Rental System
 
-# Domain
-Rental
+# Domain : Rental
+ 
 
 # Team table
 
