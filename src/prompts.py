@@ -2,7 +2,7 @@
 # Prompts for our car rental chatbot.
 # chatbot.py uses build_prompt() to make the text that is sent to Gemini.
 
-BOT_NAME = "RentBot"
+BOT_NAME = "RentGPT"
 
 
 # ===== System prompt =====
