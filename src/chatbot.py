@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 from google import genai
 
 from .retrieval import retrieve_answer
+from .prompts import build_prompt
 
 
 # --------------------------------------------------
@@ -35,7 +36,6 @@ FALLBACK_REPLY = (
 
 def extract_response_text(step):
 
-    # Convert SDK response object into a dictionary
     if hasattr(step, "model_dump"):
         step = step.model_dump()
 
@@ -44,11 +44,9 @@ def extract_response_text(step):
 
     if isinstance(step, dict):
 
-        # Look for generated text
         if isinstance(step.get("text"), str):
             return step["text"].strip()
 
-        # Search nested response content
         for value in step.values():
             result = extract_response_text(value)
 
@@ -75,72 +73,52 @@ def get_answer(question, csv_path=None):
     if not question or not question.strip():
         return "Please enter a question."
 
+    dataset = Path(csv_path) if csv_path else CSV_PATH
+
+    if not dataset.exists():
+        return FALLBACK_REPLY
+
     try:
 
-        # Retrieve information from CSV
-        dataset = csv_path if csv_path else CSV_PATH
-
+        # Retrieve information using TF-IDF
         print("Searching CSV dataset...")
 
-        context = retrieve_answer(
+        results = retrieve_answer(
             question.strip(),
-            dataset
+            dataset,
+            top_k=3,
+            threshold=0.20
         )
 
-        if not context:
+        if not results:
             print("No relevant information found.")
             return FALLBACK_REPLY
 
         print("CSV information retrieved successfully.")
 
-        # Check API key
+        # Get the best matching answer as fallback
+        fallback_answer = results[0]["answer"]
+
+        # Build prompt using Issue #9 prompt templates
+        prompt = build_prompt(
+            question.strip(),
+            results
+        )
+
+        # Check Gemini API key
         if not GEMINI_API_KEY:
             print("WARNING: Gemini API key not found.")
             print("Using CSV answer instead.")
-            return context
+            return fallback_answer
 
-        # --------------------------------------------------
-        # 4. CONNECT TO GEMINI
-        # --------------------------------------------------
-
+        # Connect to Gemini
         print("Connecting to Gemini API...")
 
         client = genai.Client(
             api_key=GEMINI_API_KEY
         )
 
-        # --------------------------------------------------
-        # 5. PROMPT TEMPLATE
-        # --------------------------------------------------
-
-        prompt = f"""
-You are a helpful AI assistant for a car rental system.
-
-Your job is to answer customers' questions about car rental services.
-
-Use the following information retrieved from the car rental
-knowledge base to answer the customer's question.
-
-Knowledge Base:
-{context}
-
-Customer Question:
-{question}
-
-Instructions:
-1. Give a clear and helpful answer.
-2. Use simple and friendly language.
-3. Do not invent car rental information.
-4. Only use information supported by the knowledge base.
-5. If the knowledge base does not contain enough information,
-   politely explain that the customer should contact support.
-6. Do not repeat the prompt or knowledge base.
-"""
-
-        # --------------------------------------------------
-        # 6. GEMINI INTERACTIONS API
-        # --------------------------------------------------
-
+        # Call Gemini Interactions API
         print("Gemini API is being called...")
 
         interaction = client.interactions.create(
@@ -156,28 +134,23 @@ Instructions:
         # Extract generated response
         if hasattr(interaction, "output_text"):
             answer = interaction.output_text
-        else:
+        elif getattr(interaction, "steps", None):
             answer = extract_response_text(
                 interaction.steps[-1]
             )
+        else:
+            answer = None
 
         if answer:
             print("Gemini response received!")
             return answer.strip()
 
         print("Gemini returned an empty response.")
-        return context
-
-    # --------------------------------------------------
-    # 7. ERROR HANDLING
-    # --------------------------------------------------
+        return fallback_answer
 
     except Exception as error:
 
         print("Chatbot API error:", error)
+        print("Using CSV answer as fallback.")
 
-        if "context" in locals() and context:
-            print("Using CSV answer as fallback.")
-            return context
-
-        return FALLBACK_REPLY
+        return fallback_answer if "fallback_answer" in locals() else FALLBACK_REPLY
