@@ -53,9 +53,9 @@ Answer shown in the chat interface
 csc649-group02-car-rental/
 ├── app/           # Frontend (UI)
 ├── data/          # Custom dataset and sources
-├── src/           # Backend: retrieval, prompts, model integration
+├── src/           # Backend: retrieval, prompts model integration
 ├── tests/         # Test questions and test script
-├── docs/          # Diagrams, slides, screenshots, meeting notes
+├── docs/          # Diagrams, slides, screenshots meeting notes
 ├── .env.example   # Names of required settings (no real keys)
 ├── requirements.txt
 └── README.md
