@@ -1,14 +1,15 @@
+
 # Environment variables and API keys
 .env
 .env.*
 
 # Python cache files
 __pycache__/
+*.pyc
+*.pyo
+*.pyd
 *.py[cod]
 
 # Virtual environments
-venv/
 .venv/
-
-__pycache__/
-*.pyc
+venv/

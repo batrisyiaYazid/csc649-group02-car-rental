@@ -1,41 +1,88 @@
 
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
+from google import genai
 
 from .retrieval import retrieve_answer
 from .prompts import build_prompt
 
 
-# Get the project directory
+# --------------------------------------------------
+# 1. PROJECT CONFIGURATION
+# --------------------------------------------------
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Default Q&A dataset
+# Load environment variables
+load_dotenv(BASE_DIR / ".env")
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+
+GEMINI_MODEL = "models/gemini-3.8-flash"
+
 CSV_PATH = BASE_DIR / "data" / "sample_qa.csv"
 
-# Fallback response
 FALLBACK_REPLY = (
     "Sorry, I couldn't find an answer to your question. "
     "Please contact our car rental support team for assistance."
 )
 
 
-def get_answer(question, csv_path=None):
-    """
-    Retrieve relevant information and build a chatbot prompt.
-    """
+# --------------------------------------------------
+# 2. EXTRACT TEXT FROM GEMINI RESPONSE
+# --------------------------------------------------
 
-    # Check empty question
+def extract_response_text(step):
+
+    if hasattr(step, "model_dump"):
+        step = step.model_dump()
+
+    if isinstance(step, str):
+        return step.strip()
+
+    if isinstance(step, dict):
+
+        if isinstance(step.get("text"), str):
+            return step["text"].strip()
+
+        for value in step.values():
+            result = extract_response_text(value)
+
+            if result:
+                return result
+
+    elif isinstance(step, list):
+
+        for item in step:
+            result = extract_response_text(item)
+
+            if result:
+                return result
+
+    return None
+
+
+# --------------------------------------------------
+# 3. CHATBOT FUNCTION
+# --------------------------------------------------
+
+def get_answer(question, csv_path=None):
+
     if not question or not question.strip():
         return "Please enter a question."
 
-    # Use default dataset or custom CSV
     dataset = Path(csv_path) if csv_path else CSV_PATH
 
-    # Check whether dataset exists
     if not dataset.exists():
         return FALLBACK_REPLY
 
     try:
-        # Retrieve top relevant answers
+
+        # Retrieve information using TF-IDF
+        print("Searching CSV dataset...")
+
         results = retrieve_answer(
             question.strip(),
             dataset,
@@ -43,17 +90,67 @@ def get_answer(question, csv_path=None):
             threshold=0.20
         )
 
-        # Handle no-match case
         if not results:
+            print("No relevant information found.")
             return FALLBACK_REPLY
 
-        # Build prompt using retrieved context
+        print("CSV information retrieved successfully.")
+
+        # Get the best matching answer as fallback
+        fallback_answer = results[0]["answer"]
+
+        # Build prompt using Issue #9 prompt templates
         prompt = build_prompt(
             question.strip(),
             results
         )
 
-        return prompt
+        # Check Gemini API key
+        if not GEMINI_API_KEY:
+            print("WARNING: Gemini API key not found.")
+            print("Using CSV answer instead.")
+            return fallback_answer
 
-    except (ValueError, KeyError, OSError):
-        return FALLBACK_REPLY
+        # Connect to Gemini
+        print("Connecting to Gemini API...")
+
+        client = genai.Client(
+            api_key=GEMINI_API_KEY
+        )
+
+        # Call Gemini Interactions API
+        print("Gemini API is being called...")
+
+        interaction = client.interactions.create(
+            model=GEMINI_MODEL,
+            input=prompt,
+            generation_config={
+                "temperature": 0.2,
+                "max_output_tokens": 65536,
+                "thinking_level": "medium"
+            }
+        )
+
+        # Extract generated response
+        if hasattr(interaction, "output_text"):
+            answer = interaction.output_text
+        elif getattr(interaction, "steps", None):
+            answer = extract_response_text(
+                interaction.steps[-1]
+            )
+        else:
+            answer = None
+
+        if answer:
+            print("Gemini response received!")
+            return answer.strip()
+
+        print("Gemini returned an empty response.")
+        return fallback_answer
+
+    except Exception as error:
+
+        print("Chatbot API error:", error)
+        print("Using CSV answer as fallback.")
+
+        return fallback_answer if "fallback_answer" in locals() else FALLBACK_REPLY
