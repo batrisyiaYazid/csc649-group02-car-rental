@@ -1,0 +1,21 @@
+[33mc43f943[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m Merge pull request #20 from batrisyiaYazid/feature/setup-github-project-board
+[33m873a44e[m Update domain header format in README
+[33m656fc53[m Merge pull request #19 from batrisyiaYazid/backend-chatbot
+[33m8a7147b[m[33m ([m[1;31morigin/backend-chatbot[m[33m)[m Implement chatbot backend with TF-IDF retrieval
+[33md96af58[m[33m ([m[1;31morigin/feature/setup-github-project-board[m[33m, [m[1;31morigin/8-integrate-ai-modelapi[m[33m, [m[1;32mfeature/setup-github-project-board[m[33m)[m Merge pull request #14 from batrisyiaYazid/feature/revert-app-py
+[33m8a56402[m Revert "adding source code to app.py"
+[33m0e25012[m adding source code to app.py
+[33m1d755b1[m[33m ([m[1;31morigin/feature/chat-interface[m[33m, [m[1;31morigin/7-develop-chatbot-backend[m[33m)[m Merge pull request #13 from batrisyiaYazid/feature/add-streamlit-requirement
+[33m820207f[m[33m ([m[1;31morigin/feature/add-streamlit-requirement[m[33m)[m Add streamlit to requirements for the chat UI
+[33m5362ea3[m Create app.py file
+[33m27d5700[m Create .env.example file
+[33m3138323[m Create .gitignore file
+[33m4d7d419[m Create requirements.txt file
+[33m83d8eef[m Create docs folder
+[33m5a7ae4a[m Create tests folder
+[33m4a54098[m Create src folder
+[33m9ebf223[m Create data folder
+[33mce11b16[m Delete data
+[33mcaebcaa[m Create data folder
+[33m8d95641[m Create app folder
+[33medfcd5e[m Revise README with project details and structure
