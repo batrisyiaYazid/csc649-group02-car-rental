@@ -28,6 +28,34 @@ def _demo_answer(question: str) -> dict:
         "source": None,
     }
 
+FALLBACK_MESSAGE = (
+    "Sorry, I could not get a valid answer right now. Please try asking again."
+)
+
+
+def _validate_result(result) -> dict:
+    """Make sure the backend result is usable.
+
+    Accepts a non-empty string, or a dict with a non-empty string "answer".
+    Anything else becomes a safe error reply instead of crashing the UI.
+    """
+    if isinstance(result, str):
+        result = {"answer": result}
+
+    if not isinstance(result, dict):
+        return {"answer": FALLBACK_MESSAGE, "source": None, "error": True,
+                "detail": f"Backend returned {type(result).__name__}, expected str or dict"}
+
+    answer = result.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
+        return {"answer": FALLBACK_MESSAGE, "source": None, "error": True,
+                "detail": "Backend result has a missing or empty 'answer'"}
+
+    source = result.get("source")
+    if not isinstance(source, str) or not source.strip():
+        source = None  # ignore invalid source values
+
+    return {"answer": answer.strip(), "source": source, "error": False}
 
 def ask(question: str, history: list[dict]) -> dict:
     """Return {"answer": str, "source": str | None, "error": bool}."""
@@ -47,8 +75,4 @@ def ask(question: str, history: list[dict]) -> dict:
             "detail": str(exc),
         }
 
-    if isinstance(result, str):
-        result = {"answer": result, "source": None}
-    result.setdefault("source", None)
-    result["error"] = False
-    return result
+        return _validate_result(result)

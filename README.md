@@ -29,7 +29,7 @@ A chatbot that answer customer questions about car rental: booking steps, pricin
 # Architecture
 
 The chatbox uses retrieval plus prompt injection 
-The users' question is matched with our custom car rental FAQ datasets
+The user's question is matched with our custom car rental FAQ datasets
 
 # System Flow
 
@@ -70,7 +70,7 @@ csc649-group02-car-rental/
 - Preprocessing: [lowercasing, removing duplicates, ...]
 
 # Model Details
-- Model/API: [Gemini 308 Flash]
+- Model/API: [Gemini 3.8 Flash]
 - Why chosen: [free tier, fast, easy to integrate, ...]
 - Parameters: [temperature, max tokens, top-k retrieved answers]
 - Method: retrieval of the closest question + context injection into the prompt. [Fine-tuning: not used]
