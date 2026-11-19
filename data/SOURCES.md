@@ -2,7 +2,7 @@
 
 **Dataset file:** `car_rental_faq.csv`
 **Domain:** Car rental (general car rental practice in Malaysia)
-**Format:** CSV, three columns (`Category`, `Question`, `Answer`)
+**Format:** CSV, three columns (`category`, `question`, `answer`)
 **Categories (8):** Booking and eligibility (9), Price and payment (7), Pickup and return (7), Fuel, mileage and tolls (5), Insurance and emergencies (8), Rules during the rental (5), Cancellation and changes (3), Cars and extras (4)
 **Size:** 48 question-answer pairs
 **Prepared by:** Domain Specialist
