@@ -15,7 +15,6 @@ from .prompts import build_prompt
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load environment variables
 load_dotenv(BASE_DIR / ".env")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
@@ -28,6 +27,10 @@ FALLBACK_REPLY = (
     "Sorry, I couldn't find an answer to your question. "
     "Please contact our car rental support team for assistance."
 )
+
+# Set to True when you want to use Gemini again.
+# Keep False for faster CSV-first responses.
+USE_GEMINI = False
 
 
 # --------------------------------------------------
@@ -68,7 +71,7 @@ def extract_response_text(step):
 # 3. CHATBOT FUNCTION
 # --------------------------------------------------
 
-def get_answer(question, csv_path=None):
+def get_answer(question, history=None, csv_path=None):
 
     if not question or not question.strip():
         return "Please enter a question."
@@ -80,14 +83,14 @@ def get_answer(question, csv_path=None):
 
     try:
 
-        # Retrieve information using TF-IDF
+        # Search CSV dataset
         print("Searching CSV dataset...")
 
         results = retrieve_answer(
             question.strip(),
             dataset,
             top_k=3,
-            threshold=0.20
+            threshold=0.60
         )
 
         if not results:
@@ -96,20 +99,30 @@ def get_answer(question, csv_path=None):
 
         print("CSV information retrieved successfully.")
 
-        # Get the best matching answer as fallback
+        # Get the best matching CSV answer
         fallback_answer = results[0]["answer"]
 
-        # Build prompt using Issue #9 prompt templates
+        # CSV-FIRST MODE
+        if not USE_GEMINI:
+
+            print("CSV-first mode enabled.")
+            print("Returning CSV answer directly.")
+
+            return fallback_answer
+
+        # Check Gemini API key
+        if not GEMINI_API_KEY:
+
+            print("WARNING: Gemini API key not found.")
+            print("Using CSV answer instead.")
+
+            return fallback_answer
+
+        # Build Gemini prompt
         prompt = build_prompt(
             question.strip(),
             results
         )
-
-        # Check Gemini API key
-        if not GEMINI_API_KEY:
-            print("WARNING: Gemini API key not found.")
-            print("Using CSV answer instead.")
-            return fallback_answer
 
         # Connect to Gemini
         print("Connecting to Gemini API...")
@@ -118,7 +131,6 @@ def get_answer(question, csv_path=None):
             api_key=GEMINI_API_KEY
         )
 
-        # Call Gemini Interactions API
         print("Gemini API is being called...")
 
         interaction = client.interactions.create(
@@ -133,19 +145,27 @@ def get_answer(question, csv_path=None):
 
         # Extract generated response
         if hasattr(interaction, "output_text"):
+
             answer = interaction.output_text
+
         elif getattr(interaction, "steps", None):
+
             answer = extract_response_text(
                 interaction.steps[-1]
             )
+
         else:
+
             answer = None
 
         if answer:
+
             print("Gemini response received!")
+
             return answer.strip()
 
         print("Gemini returned an empty response.")
+
         return fallback_answer
 
     except Exception as error:
@@ -153,4 +173,8 @@ def get_answer(question, csv_path=None):
         print("Chatbot API error:", error)
         print("Using CSV answer as fallback.")
 
-        return fallback_answer if "fallback_answer" in locals() else FALLBACK_REPLY
+        return (
+            fallback_answer
+            if "fallback_answer" in locals()
+            else FALLBACK_REPLY
+        )
