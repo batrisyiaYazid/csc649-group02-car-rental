@@ -1,9 +1,14 @@
 
 import csv
+import re
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+
+# --------------------------------------------------
+# 1. LOAD QUESTION AND ANSWER DATA
+# --------------------------------------------------
 
 def load_qa_data(csv_path):
     """Load questions and answers from a CSV dataset."""
@@ -28,6 +33,10 @@ def load_qa_data(csv_path):
     return questions, answers
 
 
+# --------------------------------------------------
+# 2. CHECK UNSUPPORTED VEHICLE TYPES
+# --------------------------------------------------
+
 def has_unsupported_vehicle(question):
     """Reject explicitly requested vehicle types not supported by the dataset."""
 
@@ -47,49 +56,92 @@ def has_unsupported_vehicle(question):
     return any(vehicle in words for vehicle in unsupported_vehicles)
 
 
-def retrieve_answer(question, csv_path, top_k=3, threshold=0.20):
+# --------------------------------------------------
+# 3. NORMALIZE QUESTIONS
+# --------------------------------------------------
+
+def normalize_question(question):
+    """Clean user questions before retrieval."""
+
+    question = question.lower()
+
+    # Remove punctuation
+    question = re.sub(r"[^a-z0-9\s]", " ", question)
+
+    # Remove extra spaces
+    question = re.sub(r"\s+", " ", question)
+
+    return question.strip()
+
+
+# --------------------------------------------------
+# 4. RETRIEVE RELEVANT ANSWERS
+# --------------------------------------------------
+
+def retrieve_answer(question, csv_path, top_k=3, threshold=0.35):
     """
-    Retrieve the top-k most relevant answers using TF-IDF
+    Retrieve the most relevant answers using TF-IDF
     and cosine similarity.
     """
 
+    # Check empty question
     if not question or not question.strip():
         return []
 
+    # Check top_k value
     if top_k < 1:
         return []
 
+    # Check unsupported vehicle types
     if has_unsupported_vehicle(question):
         return []
 
+    # Load CSV dataset
     questions, answers = load_qa_data(csv_path)
 
     if not questions:
         return []
 
+    # Normalize dataset questions
+    normalized_questions = [
+        normalize_question(q) for q in questions
+    ]
+
+    # Normalize user's question
+    normalized_user_question = normalize_question(question)
+
+    # Create TF-IDF vectorizer
     vectorizer = TfidfVectorizer(
         stop_words="english",
         ngram_range=(1, 2)
     )
 
-    question_vectors = vectorizer.fit_transform(questions)
-    user_vector = vectorizer.transform([question.strip()])
+    # Convert questions into TF-IDF vectors
+    question_vectors = vectorizer.fit_transform(normalized_questions)
 
-    # No words in common with the dataset
+    # Convert user's question into a vector
+    user_vector = vectorizer.transform([normalized_user_question])
+
+    # Check whether there are common words
     if user_vector.nnz == 0:
         return []
 
+    # Calculate cosine similarity
     similarities = cosine_similarity(
-        user_vector, question_vectors
+        user_vector,
+        question_vectors
     )[0]
 
+    # Rank questions by similarity score
     ranked_indices = similarities.argsort()[::-1]
 
     results = []
 
     for index in ranked_indices:
+
         score = similarities[index]
 
+        # Stop when similarity is below threshold
         if score < threshold:
             break
 
@@ -99,6 +151,7 @@ def retrieve_answer(question, csv_path, top_k=3, threshold=0.20):
             "score": float(score)
         })
 
+        # Stop after retrieving top_k results
         if len(results) >= top_k:
             break
 
