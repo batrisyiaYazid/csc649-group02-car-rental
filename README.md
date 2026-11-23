@@ -31,6 +31,20 @@ A chatbot that answer customer questions about car rental: booking steps, pricin
 The chatbox uses retrieval plus prompt injection 
 The user's question is matched with our custom car rental FAQ datasets
 
+```mermaid
+flowchart TD
+   U["User"] --> UI["Frontend: app/app.py"]
+   UI --> BC["Backend client: app/backend_client.py"]
+   BC --> CB["Chatbot logic: src/chatbot.py"]
+   CB --> R["Retrieval: src/retrieval.py"]
+   D[("Dataset: data/car_rental_faq.csv")] --> R
+   R -->|"closest Q&A pairs"| P["Prompt builder: src/prompts.py"]
+   P -->|"system prompt + context + question"| M["LLM / API"]
+   M --> CB
+   CB -->|"answer"| UI
+   UI --> U
+```
+
 # System Flow
 
 User question
@@ -48,6 +62,7 @@ Prompt: instructions + retrieved Q&A as context + user question
 LLM: [Gemini 3.8 Flash]
    ↓
 Answer shown in the chat interface
+
 # Folders structure
 
 csc649-group02-car-rental/
