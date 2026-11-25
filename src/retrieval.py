@@ -57,13 +57,58 @@ def has_unsupported_vehicle(question):
 
 
 # --------------------------------------------------
-# 3. NORMALIZE QUESTIONS
+# 3. NORMALIZE MALAY AND ENGLISH QUESTIONS
 # --------------------------------------------------
 
 def normalize_question(question):
-    """Clean user questions before retrieval."""
+    """
+    Normalize English, Malay and Manglish expressions
+    before performing TF-IDF retrieval.
+    """
 
-    question = question.lower()
+    question = question.lower().strip()
+
+    # Common Malay and Manglish expressions
+    replacements = {
+        r"\bkereta\b": "car",
+        r"\bkereta kereta\b": "cars",
+        r"\bsewa\b": "rent",
+        r"\bmenyewa\b": "rent",
+        r"\bsewa kereta\b": "car rental",
+        r"\bnak\b": "want",
+        r"\bmau\b": "want",
+        r"\bmacam mana\b": "how",
+        r"\bbagaimana\b": "how",
+        r"\bberapa\b": "how much",
+        r"\bharga\b": "price",
+        r"\bbayaran\b": "payment",
+        r"\bbayar\b": "pay",
+        r"\btempah\b": "book",
+        r"\bbooking\b": "book",
+        r"\bpembatalan\b": "cancellation",
+        r"\bbatal\b": "cancel",
+        r"\bboleh\b": "can",
+        r"\btak\b": "not",
+        r"\bkat mana\b": "where",
+        r"\bdi mana\b": "where",
+        r"\bambil\b": "collect",
+        r"\bpickup\b": "collect",
+        r"\bambil kereta\b": "collect car",
+        r"\bkereta apa\b": "what car",
+        r"\bapa\b": "what",
+        r"\bada\b": "available",
+        r"\btakde\b": "not available",
+        r"\btak ada\b": "not available",
+        r"\bmacam\b": "like",
+        r"\bni\b": "this",
+        r"\bini\b": "this",
+        r"\btu\b": "that",
+        r"\bitu\b": "that",
+        r"\bkat\b": "at",
+    }
+
+    for pattern, replacement in replacements.items():
+        question = re.sub(pattern, replacement, question)
 
     # Remove punctuation
     question = re.sub(r"[^a-z0-9\s]", " ", question)
@@ -80,8 +125,11 @@ def normalize_question(question):
 
 def retrieve_answer(question, csv_path, top_k=3, threshold=0.35):
     """
-    Retrieve the most relevant answers using TF-IDF
+    Retrieve relevant answers using TF-IDF
     and cosine similarity.
+
+    Supports normalized Malay, English and Manglish
+    expressions.
     """
 
     # Check empty question
@@ -116,7 +164,7 @@ def retrieve_answer(question, csv_path, top_k=3, threshold=0.35):
         ngram_range=(1, 2)
     )
 
-    # Convert questions into TF-IDF vectors
+    # Convert dataset questions into TF-IDF vectors
     question_vectors = vectorizer.fit_transform(normalized_questions)
 
     # Convert user's question into a vector
