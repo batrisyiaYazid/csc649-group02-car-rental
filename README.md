@@ -85,8 +85,13 @@ csc649-group02-car-rental/
 - Preprocessing: [lowercasing, removing duplicates, ...]
 
 # Model Details
-- Model/API: [Gemini 3.8 Flash]
-- Why chosen: [free tier, fast, easy to integrate, ...]
+- Model/API: The chatbot uses Google Gemini 3.8 Flash as the intended generative AI model, integrated through the Google GenAI Python SDK.
+
+- Why chosen: 1. Free-tier availability: Provides an accessible option for student development and testing, subject to API usage limits.
+2. Fast response generation: Suitable for interactive chatbot conservations.
+3. Easy integration: Can be integrated into the existing Python application using the Google GenAI SDK.
+4. Natural language understanding: Support conversational responses and can help the chatbot understand user's questions.
+  
 - Parameters: [temperature, max tokens, top-k retrieved answers]
 - Method: retrieval of the closest question + context injection into the prompt. [Fine-tuning: not used]
 - What the bot does when it cannot answer: [says it doesn't know / refers the user to the rental company]
