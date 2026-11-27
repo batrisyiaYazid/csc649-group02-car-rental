@@ -1,16 +1,20 @@
 
 import csv
 import re
+from pathlib import Path 
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+# --------------------------------------------------
+# 1. LOAD QUESTION AND ANSWER DATA
+# --------------------------------------------------
 
-def load_qa_data(csv_path):
-    """Load questions and answers from the FAQ CSV file."""
 
-    questions = []
-    answers = []
+def load_qa_rows(csv_path):
+    """Load the dataset as a list of dicts with question, answer and category."""
+
+    rows = []
 
     with open(csv_path, "r", encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file)
@@ -21,13 +25,31 @@ def load_qa_data(csv_path):
         for row in reader:
             question = (row.get("question") or "").strip()
             answer = (row.get("answer") or "").strip()
+            category = (row.get("category") or "").strip()
 
             if question and answer:
-                questions.append(question)
-                answers.append(answer)
+                rows.append({
+                    "question": question,
+                    "answer": answer,
+                    "category": category,
+                })
+
+    return rows
+
+
+def load_qa_data(csv_path):
+    """Load questions and answers from a CSV dataset (kept for existing code and tests)."""
+
+    rows = load_qa_rows(csv_path)
+
+    questions = [row["question"] for row in rows]
+    answers = [row["answer"] for row in rows]
 
     return questions, answers
 
+# --------------------------------------------------
+# 2. CHECK UNSUPPORTED VEHICLE TYPES
+# --------------------------------------------------
 
 def has_unsupported_vehicle(question):
     unsupported_vehicles = [
@@ -36,15 +58,64 @@ def has_unsupported_vehicle(question):
         "yacht", "bicycle"
     ]
 
-    words = question.lower().replace("-", " ").split()
+    words = normalize_question(question.replace("-", " ")).split()
 
     return any(vehicle in words for vehicle in unsupported_vehicles)
 
 
-def normalize_question(question):
-    """Normalize English, Malay and common Manglish expressions."""
+# --------------------------------------------------
+# 3. NORMALIZE MALAY AND ENGLISH QUESTIONS
+# --------------------------------------------------
 
-    question = question.lower()
+def normalize_question(question):
+    """
+    Normalize English, Malay and Manglish expressions
+    before performing TF-IDF retrieval.
+    """
+
+    question = question.lower().strip()
+
+    # Common Malay and Manglish expressions
+    replacements = {
+        r"\bkereta\b": "car",
+        r"\bkereta kereta\b": "cars",
+        r"\bsewa\b": "rent",
+        r"\bmenyewa\b": "rent",
+        r"\bsewa kereta\b": "car rental",
+        r"\bnak\b": "want",
+        r"\bmau\b": "want",
+        r"\bmacam mana\b": "how",
+        r"\bbagaimana\b": "how",
+        r"\bberapa\b": "how much",
+        r"\bharga\b": "price",
+        r"\bbayaran\b": "payment",
+        r"\bbayar\b": "pay",
+        r"\btempah\b": "book",
+        r"\bbooking\b": "book",
+        r"\bpembatalan\b": "cancellation",
+        r"\bbatal\b": "cancel",
+        r"\bboleh\b": "can",
+        r"\btak\b": "not",
+        r"\bkat mana\b": "where",
+        r"\bdi mana\b": "where",
+        r"\bambil\b": "collect",
+        r"\bpickup\b": "collect",
+        r"\bambil kereta\b": "collect car",
+        r"\bkereta apa\b": "what car",
+        r"\bapa\b": "what",
+        r"\bada\b": "available",
+        r"\btakde\b": "not available",
+        r"\btak ada\b": "not available",
+        r"\bmacam\b": "like",
+        r"\bni\b": "this",
+        r"\bini\b": "this",
+        r"\btu\b": "that",
+        r"\bitu\b": "that",
+        r"\bkat\b": "at",
+    }
+
+    for pattern, replacement in replacements.items():
+        question = re.sub(pattern, replacement, question)
 
     replacements = {
         "kereta sewa": "rental car",
@@ -117,127 +188,128 @@ def has_weekly_rental_intent(question):
     )
 
 
+# --------------------------------------------------
+# 4. BUILD (AND CACHE) THE SEARCH INDEX
+# --------------------------------------------------
+
+# Weight of the match against the dataset question.
+# The rest of the score comes from matching the question + answer + category,
+# so words that only appear in an answer (e.g. "RON95", "grace period") still help.
+QUESTION_WEIGHT = 0.7
+
+# The index is built once per dataset file and rebuilt only if the file changes.
+_INDEX_CACHE = {}
+
+
+def _build_index(csv_path):
+
+    path = Path(csv_path)
+    key = str(path.resolve())
+    modified = path.stat().st_mtime
+
+    cached = _INDEX_CACHE.get(key)
+    if cached and cached["modified"] == modified:
+        return cached
+
+    rows = load_qa_rows(path)
+
+    index = {"modified": modified, "rows": rows}
+
+    if rows:
+        question_vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
+        question_matrix = question_vectorizer.fit_transform(
+            [normalize_question(row["question"]) for row in rows]
+        )
+
+        full_vectorizer = TfidfVectorizer(
+            stop_words="english", ngram_range=(1, 2), sublinear_tf=True
+        )
+        full_matrix = full_vectorizer.fit_transform(
+            [
+                normalize_question(row["category"] + " " + row["question"] + " " + row["answer"])
+                for row in rows
+            ]
+        )
+
+        index.update({
+            "question_vectorizer": question_vectorizer,
+            "question_matrix": question_matrix,
+            "full_vectorizer": full_vectorizer,
+            "full_matrix": full_matrix,
+        })
+
+    _INDEX_CACHE[key] = index
+    return index
+
+
+# --------------------------------------------------
+# 5. RETRIEVE RELEVANT ANSWERS
+# --------------------------------------------------
+
 def retrieve_answer(question, csv_path, top_k=3, threshold=0.35):
-    """Retrieve relevant FAQs using TF-IDF and cosine similarity."""
-    
+    """
+    Retrieve the most relevant Q&A entries using TF-IDF
+    and cosine similarity.
+
+    Each result has "question", "answer", "category" and "score".
+    """
+
+    # Check empty question
     if not question or not question.strip():
         return []
 
-            # Special handling for weekly rental questions
-    query = normalize_question(question)
-
-    weekly_keywords = [
-        "week",
-        "weekly",
-        "7 days",
-        "seven days",
-        "one week"
-    ]
-
-    is_weekly_question = any(
-        keyword in query for keyword in weekly_keywords
-    )
-
-    if is_weekly_question:
-        questions, answers = load_qa_data(csv_path)
-
-        for index, faq_question in enumerate(questions):
-            normalized_faq = normalize_question(faq_question)
-
-            if (
-                "weekly rentals" in normalized_faq
-                or "one week" in normalized_faq
-                or "7 days" in normalized_faq
-            ):
-                return [{
-                    "question": faq_question,
-                    "answer": answers[index],
-                    "score": 1.0
-                }]
-
+    # Check top_k value
     if top_k < 1:
         return []
 
+    # Check unsupported vehicle types
     if has_unsupported_vehicle(question):
         return []
 
-    questions, answers = load_qa_data(csv_path)
+    index = _build_index(csv_path)
+    rows = index["rows"]
 
-    if not questions:
+    if not rows:
         return []
-
-    normalized_questions = [
-        normalize_question(item) for item in questions
-    ]
 
     normalized_user_question = normalize_question(question)
 
-    vectorizer = TfidfVectorizer(
-    ngram_range=(1, 2),
-    sublinear_tf=True,
-    stop_words="english"
+    question_vector = index["question_vectorizer"].transform([normalized_user_question])
+    full_vector = index["full_vectorizer"].transform([normalized_user_question])
 
-    )
-
-    question_vectors = vectorizer.fit_transform(normalized_questions)
-    user_vector = vectorizer.transform([normalized_user_question])
-
-    if user_vector.nnz == 0:
+    # Check whether there are common words
+    if question_vector.nnz == 0 and full_vector.nnz == 0:
         return []
 
-    similarities = cosine_similarity(
-        user_vector,
-        question_vectors
-    )[0]
+    question_scores = cosine_similarity(question_vector, index["question_matrix"])[0]
+    full_scores = cosine_similarity(full_vector, index["full_matrix"])[0]
 
-    query = normalized_user_question
-
-    # Improve matching for general booking questions.
-    general_booking_question = (
-        "book" in query
-        and ("how" in query or "want" in query)
-        and "someone else" not in query
+    similarities = (
+        QUESTION_WEIGHT * question_scores
+        + (1 - QUESTION_WEIGHT) * full_scores
     )
 
-    if general_booking_question:
-        for index, faq_question in enumerate(normalized_questions):
-
-            if "how do i book" in faq_question or "how can i book" in faq_question:
-                similarities[index] += 0.35
-
-            if "someone else" in faq_question:
-                similarities[index] -= 0.20
-
-    # Improve matching for weekly rental questions.
-    if has_weekly_rental_intent(query):
-
-        for index, faq_question in enumerate(normalized_questions):
-
-            if (
-                "week" in faq_question
-                or "weekly" in faq_question
-                or "7 days" in faq_question
-                or "seven days" in faq_question
-            ):
-                similarities[index] += 0.80
-
+    # Rank questions by similarity score
     ranked_indices = similarities.argsort()[::-1]
 
     results = []
 
-    for index in ranked_indices:
+    for position in ranked_indices:
 
-        score = float(similarities[index])
+        score = float(similarities[position])
 
+        # Stop when similarity is below threshold
         if score < threshold:
             break
 
         results.append({
-            "question": questions[index],
-            "answer": answers[index],
-            "score": score
+            "question": rows[position]["question"],
+            "answer": rows[position]["answer"],
+            "category": rows[position]["category"],
+            "score": score,
         })
 
+        # Stop after retrieving top_k results
         if len(results) >= top_k:
             break
 
