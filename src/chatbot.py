@@ -22,270 +22,19 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 GEMINI_MODEL = "models/gemini-3.8-flash"
 
-CSV_PATH = BASE_DIR / "data" / "car_rental_faq.csv"
+CSV_PATH = BASE_DIR / "data" / "sample_qa.csv"
 
 FALLBACK_REPLY = (
     "Sorry, I couldn't find an answer to your question. "
     "Please contact our car rental support team for assistance."
 )
 
-<<<<<<< HEAD
-# Keep False for CSV-first mode.
-=======
 # Keep False for CSV-first responses.
->>>>>>> 8-integrate-ai-modelapi
 USE_GEMINI = False
 
 
 # --------------------------------------------------
-# 2. CONVERSATION MEMORY
-# --------------------------------------------------
-
-def build_contextual_question(question, history=None):
-    """Use previous messages to understand follow-up questions."""
-
-    if not history:
-        return question
-
-    previous_user_question = None
-
-    for message in reversed(history):
-
-        if message.get("role") == "user":
-            previous_user_question = message.get("content", "")
-            break
-
-    if not previous_user_question:
-        return question
-
-    previous = previous_user_question.lower()
-    current = question.lower().strip()
-
-    car_words = [
-        "car", "cars", "kereta", "rental",
-        "rent", "vehicle", "sewa"
-    ]
-
-    if any(word in previous for word in car_words):
-
-        replacements = {
-            r"\bit\b": "the rental car",
-            r"\bthat\b": "the rental car",
-            r"\bthis\b": "the rental car",
-            r"\bthe car\b": "the rental car"
-        }
-
-        for pattern, replacement in replacements.items():
-            current = re.sub(pattern, replacement, current)
-
-    return current
-
-
-# --------------------------------------------------
-# 3. EMOTION DETECTION
-# --------------------------------------------------
-
-def detect_emotion(question):
-
-    message = question.lower()
-
-    emotions = {
-        "sad": [
-            "sad", "so sad", "feeling down",
-            "unhappy", "i feel sad", "i am sad",
-            "i'm sad", "sedih"
-        ],
-
-        "frustrated": [
-            "angry", "annoyed", "frustrated",
-            "fed up", "useless", "taking so long"
-        ],
-
-        "confused": [
-            "confused", "don't understand",
-            "do not understand", "tak faham",
-            "keliru", "not sure", "can you explain"
-        ],
-
-        "worried": [
-            "worried", "scared", "afraid",
-            "anxious", "risau", "takut"
-        ],
-
-        "happy": [
-            "thank you", "thanks", "great",
-            "awesome", "excellent", "happy",
-            "terima kasih", "bagus", "terbaik"
-        ]
-    }
-
-    for emotion, keywords in emotions.items():
-
-        if any(keyword in message for keyword in keywords):
-            return emotion
-
-    return "neutral"
-
-
-# --------------------------------------------------
-# 4. LANGUAGE DETECTION
-# --------------------------------------------------
-
-def detect_language(question):
-
-    message = question.lower()
-
-    malay_words = [
-        "saya", "awak", "anda", "kereta",
-        "sewa", "boleh", "tak", "tidak",
-        "nak", "mau", "macam", "mana",
-        "kat", "dekat", "berapa", "harga",
-        "bayar", "batal", "ambil", "tempah",
-        "terima kasih", "kenapa", "bagaimana",
-        "sudah", "belum", "sedih", "risau",
-        "assalamualaikum", "salam", "selamat",
-        "faham", "keliru"
-    ]
-
-    english_words = [
-        "car", "cars", "booking", "book",
-        "pickup", "collect", "cancel",
-        "payment", "price", "rental",
-        "available", "where", "how",
-        "what", "please", "thank", "hello",
-        "sad", "understand"
-    ]
-
-    has_malay = any(
-        re.search(r"\b" + re.escape(word) + r"\b", message)
-        for word in malay_words
-    )
-
-    has_english = any(
-        re.search(r"\b" + re.escape(word) + r"\b", message)
-        for word in english_words
-    )
-
-    if has_malay and has_english:
-        return "manglish"
-
-    if has_malay:
-        return "malay"
-
-    return "english"
-
-
-# --------------------------------------------------
-# 5. GREETING DETECTION
-# --------------------------------------------------
-
-def detect_greeting(question):
-
-    message = question.lower().strip()
-    message = re.sub(r"[!.?,]+$", "", message)
-
-    greetings = [
-        "hi", "hello", "hey",
-        "hi there", "hello there",
-        "good morning", "good afternoon",
-        "good evening", "assalamualaikum",
-        "salam", "selamat pagi",
-        "selamat petang", "selamat malam"
-    ]
-
-    return message in greetings
-
-
-def get_greeting_response(language):
-
-    responses = {
-        "english": (
-            "Hello! Welcome to RentGPT. "
-            "How can I help you today?"
-        ),
-
-        "malay": (
-            "Hai! Selamat datang ke RentGPT. "
-            "Apa yang boleh saya bantu hari ini?"
-        ),
-
-        "manglish": (
-            "Hi! Welcome to RentGPT. "
-            "Nak saya bantu apa hari ini?"
-        )
-    }
-
-    return responses.get(language, responses["english"])
-
-
-# --------------------------------------------------
-# 6. SADNESS RESPONSE
-# --------------------------------------------------
-
-def get_sad_response(language):
-
-    responses = {
-        "english": (
-            "It's okay, don't be sad. "
-            "I'm here to help you. ❤️"
-        ),
-
-        "malay": (
-            "Tak apa, jangan sedih. "
-            "Saya sedia membantu anda. ❤️"
-        ),
-
-        "manglish": (
-            "It's okay, jangan sedih. "
-            "I'm here to help you. ❤️"
-        )
-    }
-
-    return responses.get(language, responses["english"])
-
-
-# --------------------------------------------------
-# 7. EMOTION RESPONSE PREFIX
-# --------------------------------------------------
-
-def add_emotion_tone(answer, emotion, language):
-
-    prefixes = {
-
-        "english": {
-            "happy": "Glad to help! ",
-            "confused": "No worries! Let me explain. ",
-            "frustrated": "I'm sorry for the frustration. ",
-            "worried": "Don't worry. I'll help you with that. ",
-            "sad": "It's okay. I'm here to help. "
-        },
-
-        "malay": {
-            "happy": "Gembira dapat membantu! ",
-            "confused": "Jangan risau! Biar saya terangkan. ",
-            "frustrated": "Maaf atas kesulitan ini. ",
-            "worried": "Jangan risau. Saya akan cuba membantu. ",
-            "sad": "Tak apa. Saya sedia membantu. "
-        },
-
-        "manglish": {
-            "happy": "Glad dapat membantu! ",
-            "confused": "No worries! Saya explain ya. ",
-            "frustrated": "Sorry atas kesulitan ini. ",
-            "worried": "Don't worry, saya cuba bantu. ",
-            "sad": "It's okay. Saya sedia membantu. "
-        }
-    }
-
-    prefix = prefixes.get(language, prefixes["english"]).get(
-        emotion, ""
-    )
-
-    return prefix + answer
-
-
-# --------------------------------------------------
-# 8. GEMINI RESPONSE EXTRACTION
+# 2. EXTRACT TEXT FROM GEMINI RESPONSE
 # --------------------------------------------------
 
 def extract_response_text(step):
@@ -321,9 +70,6 @@ def extract_response_text(step):
 
 
 # --------------------------------------------------
-<<<<<<< HEAD
-# 9. MAIN CHATBOT FUNCTION
-=======
 # 3. CONVERSATION MEMORY
 # --------------------------------------------------
 
@@ -749,7 +495,6 @@ def add_emotion_tone(answer, emotion, language="english"):
 
 # --------------------------------------------------
 # 11. MAIN CHATBOT FUNCTION
->>>>>>> 8-integrate-ai-modelapi
 # --------------------------------------------------
 
 def get_answer(question, history=None, csv_path=None):
@@ -759,47 +504,20 @@ def get_answer(question, history=None, csv_path=None):
 
     dataset = Path(csv_path) if csv_path else CSV_PATH
 
-<<<<<<< HEAD
-=======
     # Detect emotion and language.
->>>>>>> 8-integrate-ai-modelapi
     emotion = detect_emotion(question)
     language = detect_language(question)
 
     print("Detected emotion:", emotion)
     print("Detected language:", language)
 
-<<<<<<< HEAD
-    # Handle greetings.
-=======
     # Handle greetings directly.
->>>>>>> 8-integrate-ai-modelapi
     if detect_greeting(question):
 
         print("Greeting detected.")
 
         return get_greeting_response(language)
 
-<<<<<<< HEAD
-    # Handle standalone sadness.
-    rental_words = [
-        "car", "rental", "rent", "booking",
-        "book", "pickup", "collect", "cancel",
-        "payment", "price", "kereta", "sewa",
-        "tempah", "bayar", "deposit"
-    ]
-
-    has_rental_question = any(
-        re.search(r"\b" + re.escape(word) + r"\b", question.lower())
-        for word in rental_words
-    )
-
-    if emotion == "sad" and not has_rental_question:
-
-        print("Sadness detected.")
-
-        return get_sad_response(language)
-=======
     # Handle standalone sadness directly.
     if emotion == "sad":
 
@@ -827,34 +545,26 @@ def get_answer(question, history=None, csv_path=None):
 
         if not has_rental_question:
             return get_sad_response(language)
->>>>>>> 8-integrate-ai-modelapi
 
     if not dataset.exists():
         return FALLBACK_REPLY
 
     try:
 
-<<<<<<< HEAD
-        # Build contextual question.
-=======
         # Build contextual question using conversation memory.
->>>>>>> 8-integrate-ai-modelapi
         contextual_question = build_contextual_question(
             question.strip(),
             history
         )
 
-<<<<<<< HEAD
-=======
         # Search CSV dataset.
->>>>>>> 8-integrate-ai-modelapi
         print("Searching CSV dataset...")
 
         results = retrieve_answer(
             contextual_question,
             dataset,
             top_k=3,
-            threshold=0.35
+            threshold=0.60
         )
 
         if not results:
@@ -872,30 +582,15 @@ def get_answer(question, history=None, csv_path=None):
 
         print("CSV information retrieved successfully.")
 
-<<<<<<< HEAD
-        fallback_answer = results[0]["answer"]
-
-        # CSV-first mode.
-=======
         # Get the best matching CSV answer.
         fallback_answer = results[0]["answer"]
 
         # CSV-FIRST MODE.
->>>>>>> 8-integrate-ai-modelapi
         if not USE_GEMINI:
 
             print("CSV-first mode enabled.")
             print("Returning CSV answer directly.")
 
-<<<<<<< HEAD
-            return add_emotion_tone(
-                fallback_answer,
-                emotion,
-                language
-            )
-
-        # Gemini fallback.
-=======
             translated_answer = translate_answer(
                 fallback_answer,
                 language
@@ -908,20 +603,11 @@ def get_answer(question, history=None, csv_path=None):
             )
 
         # Check Gemini API key.
->>>>>>> 8-integrate-ai-modelapi
         if not GEMINI_API_KEY:
 
-            print("Gemini API key not found.")
+            print("WARNING: Gemini API key not found.")
             print("Using CSV answer instead.")
 
-<<<<<<< HEAD
-            return add_emotion_tone(
-                fallback_answer,
-                emotion,
-                language
-            )
-
-=======
             translated_answer = translate_answer(
                 fallback_answer,
                 language
@@ -934,7 +620,6 @@ def get_answer(question, history=None, csv_path=None):
             )
 
         # Build Gemini prompt.
->>>>>>> 8-integrate-ai-modelapi
         prompt = build_prompt(
             contextual_question,
             results
@@ -948,8 +633,6 @@ def get_answer(question, history=None, csv_path=None):
                 "mixing Bahasa Melayu and English."
             )
         }
-<<<<<<< HEAD
-=======
 
         prompt += (
             "\n\nLanguage instruction: "
@@ -958,16 +641,12 @@ def get_answer(question, history=None, csv_path=None):
 
         # Connect to Gemini.
         print("Connecting to Gemini API...")
->>>>>>> 8-integrate-ai-modelapi
 
-        prompt += (
-            "\n\nLanguage instruction: "
-            + language_instructions[language]
+        client = genai.Client(
+            api_key=GEMINI_API_KEY
         )
 
-        print("Connecting to Gemini API...")
-
-        client = genai.Client(api_key=GEMINI_API_KEY)
+        print("Gemini API is being called...")
 
         interaction = client.interactions.create(
             model=GEMINI_MODEL,
@@ -979,17 +658,19 @@ def get_answer(question, history=None, csv_path=None):
             }
         )
 
-<<<<<<< HEAD
-=======
         # Extract generated response.
->>>>>>> 8-integrate-ai-modelapi
         if hasattr(interaction, "output_text"):
+
             answer = interaction.output_text
 
         elif getattr(interaction, "steps", None):
-            answer = extract_response_text(interaction.steps[-1])
+
+            answer = extract_response_text(
+                interaction.steps[-1]
+            )
 
         else:
+
             answer = None
 
         if answer:
@@ -1002,10 +683,6 @@ def get_answer(question, history=None, csv_path=None):
                 language
             )
 
-<<<<<<< HEAD
-        return add_emotion_tone(
-            fallback_answer,
-=======
         print("Gemini returned an empty response.")
 
         translated_answer = translate_answer(
@@ -1015,14 +692,14 @@ def get_answer(question, history=None, csv_path=None):
 
         return add_emotion_tone(
             translated_answer,
->>>>>>> 8-integrate-ai-modelapi
             emotion,
             language
         )
 
     except Exception as error:
 
-        print("Chatbot error:", error)
+        print("Chatbot API error:", error)
+        print("Using CSV answer as fallback.")
 
         fallback = (
             fallback_answer
@@ -1030,10 +707,6 @@ def get_answer(question, history=None, csv_path=None):
             else FALLBACK_REPLY
         )
 
-<<<<<<< HEAD
-        return add_emotion_tone(
-            fallback,
-=======
         translated_answer = translate_answer(
             fallback,
             language
@@ -1041,7 +714,6 @@ def get_answer(question, history=None, csv_path=None):
 
         return add_emotion_tone(
             translated_answer,
->>>>>>> 8-integrate-ai-modelapi
             emotion,
             language
         )
