@@ -2,6 +2,7 @@
 # Environment variables and API keys
 .env
 .env.*
+!.env.example
 
 # Python cache files
 __pycache__/
