@@ -16,14 +16,14 @@ WELCOME = (
     "booking, available cars, payments, cancellations and more."
 )
 
-# Suggestions now match data/sample_qa.csv
+# Suggestions match questions in data/car_rental_faq.csv
 SUGGESTIONS = [
-    "What cars are available?",
-    "How can I book a car?",
-    "What payment methods are accepted?",
-    "Can I cancel my booking?",
-    "Do you offer daily rental?",
-    "Where can I collect the car?",
+    "How do I book a rental car?",
+    "What is a security deposit?",
+    "What happens if I return the car late?",
+    "What is the fuel policy?",
+    "What should I do if I have an accident?",
+    "How do I cancel my booking?",
 ]
 
 

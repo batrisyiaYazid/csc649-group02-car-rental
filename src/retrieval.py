@@ -6,12 +6,8 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 
-# --------------------------------------------------
-# 1. LOAD QUESTION AND ANSWER DATA
-# --------------------------------------------------
-
 def load_qa_data(csv_path):
-    """Load questions and answers from a CSV dataset."""
+    """Load questions and answers from the FAQ CSV file."""
 
     questions = []
     answers = []
@@ -33,22 +29,11 @@ def load_qa_data(csv_path):
     return questions, answers
 
 
-# --------------------------------------------------
-# 2. CHECK UNSUPPORTED VEHICLE TYPES
-# --------------------------------------------------
-
 def has_unsupported_vehicle(question):
-    """Reject explicitly requested vehicle types not supported by the dataset."""
-
     unsupported_vehicles = [
-        "helicopter",
-        "airplane",
-        "aircraft",
-        "motorcycle",
-        "motorbike",
-        "boat",
-        "yacht",
-        "bicycle"
+        "helicopter", "airplane", "aircraft",
+        "motorcycle", "motorbike", "boat",
+        "yacht", "bicycle"
     ]
 
     words = question.lower().replace("-", " ").split()
@@ -56,102 +41,203 @@ def has_unsupported_vehicle(question):
     return any(vehicle in words for vehicle in unsupported_vehicles)
 
 
-# --------------------------------------------------
-# 3. NORMALIZE QUESTIONS
-# --------------------------------------------------
-
 def normalize_question(question):
-    """Clean user questions before retrieval."""
+    """Normalize English, Malay and common Manglish expressions."""
 
     question = question.lower()
 
-    # Remove punctuation
-    question = re.sub(r"[^a-z0-9\s]", " ", question)
+    replacements = {
+        "kereta sewa": "rental car",
+        "kereta": "car",
+        "menyewa": "rent",
+        "sewa": "rent",
+        "menempah": "book",
+        "tempah": "book",
+        "booking": "book",
+        "bayar": "payment",
+        "pembayaran": "payment",
+        "harga": "price",
+        "berapa": "how much",
+        "kat mana": "where",
+        "dekat mana": "where",
+        "di mana": "where",
+        "ambil": "collect",
+        "pulangkan": "return",
+        "batal": "cancel",
+        "pembatalan": "cancel",
+        "duit cagaran": "security deposit",
+        "lesen": "licence",
+        "kad pengenalan": "identity document",
+        "tak faham": "do not understand",
+        "macam mana": "how",
+        "bagaimana": "how",
+        "boleh tak": "can",
+        "saya nak": "i want",
+        "nak": "want",
+        "mau": "want",
+        "untuk": "for",
+        "selama": "for",
+        "hari": "days",
+        "seminggu": "one week",
+        "seminggu?": "one week",
+        "tak": "can",
+        "boleh": "can", 
+    }
 
-    # Remove extra spaces
+    for original, replacement in sorted(
+        replacements.items(),
+        key=lambda item: len(item[0]),
+        reverse=True
+    ):
+        question = re.sub(
+            r"\b" + re.escape(original) + r"\b",
+            replacement,
+            question
+        )
+
+    question = re.sub(r"[^a-z0-9\s]", " ", question)
     question = re.sub(r"\s+", " ", question)
 
     return question.strip()
 
 
-# --------------------------------------------------
-# 4. RETRIEVE RELEVANT ANSWERS
-# --------------------------------------------------
+def has_weekly_rental_intent(question):
+    """Identify questions about renting a car for one week or longer."""
+
+    weekly_patterns = [
+        r"\bweek\b",
+        r"\bweekly\b",
+        r"\b7 days\b",
+        r"\bseven days\b"
+    ]
+
+    return any(
+        re.search(pattern, question.lower())
+        for pattern in weekly_patterns
+    )
+
 
 def retrieve_answer(question, csv_path, top_k=3, threshold=0.35):
-    """
-    Retrieve the most relevant answers using TF-IDF
-    and cosine similarity.
-    """
-
-    # Check empty question
+    """Retrieve relevant FAQs using TF-IDF and cosine similarity."""
+    
     if not question or not question.strip():
         return []
 
-    # Check top_k value
+            # Special handling for weekly rental questions
+    query = normalize_question(question)
+
+    weekly_keywords = [
+        "week",
+        "weekly",
+        "7 days",
+        "seven days",
+        "one week"
+    ]
+
+    is_weekly_question = any(
+        keyword in query for keyword in weekly_keywords
+    )
+
+    if is_weekly_question:
+        questions, answers = load_qa_data(csv_path)
+
+        for index, faq_question in enumerate(questions):
+            normalized_faq = normalize_question(faq_question)
+
+            if (
+                "weekly rentals" in normalized_faq
+                or "one week" in normalized_faq
+                or "7 days" in normalized_faq
+            ):
+                return [{
+                    "question": faq_question,
+                    "answer": answers[index],
+                    "score": 1.0
+                }]
+
     if top_k < 1:
         return []
 
-    # Check unsupported vehicle types
     if has_unsupported_vehicle(question):
         return []
 
-    # Load CSV dataset
     questions, answers = load_qa_data(csv_path)
 
     if not questions:
         return []
 
-    # Normalize dataset questions
     normalized_questions = [
-        normalize_question(q) for q in questions
+        normalize_question(item) for item in questions
     ]
 
-    # Normalize user's question
     normalized_user_question = normalize_question(question)
 
-    # Create TF-IDF vectorizer
     vectorizer = TfidfVectorizer(
-        stop_words="english",
-        ngram_range=(1, 2)
+    ngram_range=(1, 2),
+    sublinear_tf=True,
+    stop_words="english"
+
     )
 
-    # Convert questions into TF-IDF vectors
     question_vectors = vectorizer.fit_transform(normalized_questions)
-
-    # Convert user's question into a vector
     user_vector = vectorizer.transform([normalized_user_question])
 
-    # Check whether there are common words
     if user_vector.nnz == 0:
         return []
 
-    # Calculate cosine similarity
     similarities = cosine_similarity(
         user_vector,
         question_vectors
     )[0]
 
-    # Rank questions by similarity score
+    query = normalized_user_question
+
+    # Improve matching for general booking questions.
+    general_booking_question = (
+        "book" in query
+        and ("how" in query or "want" in query)
+        and "someone else" not in query
+    )
+
+    if general_booking_question:
+        for index, faq_question in enumerate(normalized_questions):
+
+            if "how do i book" in faq_question or "how can i book" in faq_question:
+                similarities[index] += 0.35
+
+            if "someone else" in faq_question:
+                similarities[index] -= 0.20
+
+    # Improve matching for weekly rental questions.
+    if has_weekly_rental_intent(query):
+
+        for index, faq_question in enumerate(normalized_questions):
+
+            if (
+                "week" in faq_question
+                or "weekly" in faq_question
+                or "7 days" in faq_question
+                or "seven days" in faq_question
+            ):
+                similarities[index] += 0.80
+
     ranked_indices = similarities.argsort()[::-1]
 
     results = []
 
     for index in ranked_indices:
 
-        score = similarities[index]
+        score = float(similarities[index])
 
-        # Stop when similarity is below threshold
         if score < threshold:
             break
 
         results.append({
             "question": questions[index],
             "answer": answers[index],
-            "score": float(score)
+            "score": score
         })
 
-        # Stop after retrieving top_k results
         if len(results) >= top_k:
             break
 
