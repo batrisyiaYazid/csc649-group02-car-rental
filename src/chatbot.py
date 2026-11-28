@@ -1,18 +1,15 @@
-
 import os
 import re
 from pathlib import Path
 
 from dotenv import load_dotenv
-from google import genai
 
-from .retrieval import retrieve_answer
-from .prompts import build_prompt
+from .retrieval import retrieve_answer, has_unsupported_vehicle
 
 
-# --------------------------------------------------
+# ==================================================
 # 1. PROJECT CONFIGURATION
-# --------------------------------------------------
+# ==================================================
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -20,138 +17,140 @@ load_dotenv(BASE_DIR / ".env")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-GEMINI_MODEL = "models/gemini-3.8-flash"
+GEMINI_MODEL = "gemini-3.8-flash"
 
-CSV_PATH = BASE_DIR / "data" / "sample_qa.csv"
+CSV_PATH = BASE_DIR / "data" / "car_rental_faq.csv"
+
+USE_GEMINI = True
+
+TOP_K = 3
+RETRIEVAL_THRESHOLD = 0.60
 
 FALLBACK_REPLY = (
     "Sorry, I couldn't find an answer to your question. "
     "Please contact our car rental support team for assistance."
 )
 
-# Keep False for CSV-first responses.
-USE_GEMINI = False
+UNSUPPORTED_VEHICLE_REPLY = (
+    "Sorry, I only have information about renting cars. "
+    "I cannot assist with other vehicles such as motorcycles, "
+    "bicycles, boats or aircraft."
+)
+
+HISTORY_MESSAGES = 6
 
 
-# --------------------------------------------------
-# 2. EXTRACT TEXT FROM GEMINI RESPONSE
-# --------------------------------------------------
+# ==================================================
+# 2. PERSONAL DATA MASKING
+# ==================================================
 
-def extract_response_text(step):
+def mask_personal_data(text):
+    """Mask IC numbers and phone numbers."""
 
-    if hasattr(step, "model_dump"):
-        step = step.model_dump()
+    text = re.sub(
+        r"\b\d{6}-?\d{2}-?\d{4}\b",
+        "[IC number removed]",
+        text
+    )
 
-    if isinstance(step, str):
-        return step.strip()
+    text = re.sub(
+        r"(\+?6?0)[\s-]?\d{1,2}[\s-]?\d{3,4}[\s-]?\d{4}\b",
+        "[phone number removed]",
+        text
+    )
 
-    if isinstance(step, dict):
-
-        if isinstance(step.get("text"), str):
-            return step["text"].strip()
-
-        for value in step.values():
-
-            result = extract_response_text(value)
-
-            if result:
-                return result
-
-    elif isinstance(step, list):
-
-        for item in step:
-
-            result = extract_response_text(item)
-
-            if result:
-                return result
-
-    return None
+    return text
 
 
-# --------------------------------------------------
-# 3. CONVERSATION MEMORY
-# --------------------------------------------------
+# ==================================================
+# 3. CONVERSATION HISTORY
+# ==================================================
 
-def build_contextual_question(question, history=None):
-    """
-    Rewrite follow-up questions using previous conversation.
-    """
+def clean_history(history):
+    """Keep only valid recent user and assistant messages."""
 
     if not history:
-        return question
+        return []
 
-    previous_question = None
+    cleaned = []
+
+    for message in history:
+
+        if not isinstance(message, dict):
+            continue
+
+        role = message.get("role")
+        content = message.get("content")
+
+        if (
+            role in ("user", "assistant")
+            and isinstance(content, str)
+            and content.strip()
+        ):
+
+            cleaned.append({
+                "role": role,
+                "content": mask_personal_data(content.strip())[:600]
+            })
+
+    return cleaned[-HISTORY_MESSAGES:]
+
+
+def get_previous_user_message(history):
+    """Find the most recent user message."""
+
+    if not history:
+        return None
 
     for message in reversed(history):
 
         if message.get("role") == "user":
-            previous_question = message.get("content", "").strip()
-            break
+            return message.get("content")
+
+    return None
+
+
+def build_contextual_question(question, history=None):
+    """
+    Improve short follow-up questions using conversation history.
+    """
+
+    question = question.strip()
+
+    if not history:
+        return question
+
+    previous_question = get_previous_user_message(history)
 
     if not previous_question:
         return question
 
-    current = question.lower().strip()
-    previous = previous_question.lower()
+    reference_words = {
+        "it", "that", "this", "they", "them",
+        "those", "these", "its", "their",
+        "itu", "ini", "tu"
+    }
 
-    car_context_words = [
-        "car",
-        "cars",
-        "kereta",
-        "rental",
-        "sewa",
-        "vehicle",
-        "vehicles"
-    ]
+    normalized_question = question.lower()
 
-    has_car_context = any(
-        re.search(r"\b" + re.escape(word) + r"\b", previous)
-        for word in car_context_words
+    words = set(
+        re.findall(r"\b\w+\b", normalized_question)
     )
 
-    if has_car_context:
+    if words.intersection(reference_words):
 
-        replacements = {
-            r"\bit\b": "the car",
-            r"\bthat\b": "the car",
-            r"\bthis\b": "the car",
-            r"\bthe one\b": "the car",
-            r"\bkereta tu\b": "kereta",
-            r"\bkereta ni\b": "kereta",
-            r"\byang tu\b": "kereta",
-            r"\byang ni\b": "kereta"
-        }
-
-        contextual_question = current
-
-        for pattern, replacement in replacements.items():
-
-            contextual_question = re.sub(
-                pattern,
-                replacement,
-                contextual_question
-            )
-
-        if contextual_question != current:
-
-            print("Previous conversation detected.")
-            print("Previous question:", previous_question)
-            print("Contextual question:", contextual_question)
-
-            return contextual_question
+        return (
+            question + " " + previous_question
+        )
 
     return question
 
 
-# --------------------------------------------------
+# ==================================================
 # 4. EMOTION DETECTION
-# --------------------------------------------------
+# ==================================================
 
 def detect_emotion(question):
-    """
-    Detect possible emotions from user messages.
-    """
 
     message = question.lower()
 
@@ -223,14 +222,11 @@ def detect_emotion(question):
     return "neutral"
 
 
-# --------------------------------------------------
+# ==================================================
 # 5. LANGUAGE DETECTION
-# --------------------------------------------------
+# ==================================================
 
 def detect_language(question):
-    """
-    Detect English, Bahasa Melayu or Manglish.
-    """
 
     message = question.lower()
 
@@ -243,9 +239,9 @@ def detect_language(question):
         "tempah", "terima kasih", "kenapa",
         "bagaimana", "sudah", "belum",
         "ni", "tu", "tak faham", "risau",
-        "sedih", "assalamualaikum",
-        "salam", "selamat pagi",
-        "selamat petang", "selamat malam"
+        "sedih", "assalamualaikum", "salam",
+        "selamat pagi", "selamat petang",
+        "selamat malam", "seminggu"
     ]
 
     english_words = [
@@ -255,7 +251,8 @@ def detect_language(question):
         "available", "where", "how",
         "what", "please", "thank you",
         "sad", "hello", "morning",
-        "afternoon", "evening"
+        "afternoon", "evening", "week",
+        "weekly", "days"
     ]
 
     has_malay = any(
@@ -283,14 +280,11 @@ def detect_language(question):
     return "english"
 
 
-# --------------------------------------------------
+# ==================================================
 # 6. GREETING DETECTION
-# --------------------------------------------------
+# ==================================================
 
 def detect_greeting(question):
-    """
-    Detect greetings without searching the FAQ dataset.
-    """
 
     message = question.lower().strip()
 
@@ -300,6 +294,8 @@ def detect_greeting(question):
         "hi",
         "hello",
         "hey",
+        "hai",
+        "helo",
         "hi there",
         "hello there",
         "good morning",
@@ -314,10 +310,6 @@ def detect_greeting(question):
 
     return message in greetings
 
-
-# --------------------------------------------------
-# 7. GREETING RESPONSES
-# --------------------------------------------------
 
 def get_greeting_response(language):
 
@@ -339,12 +331,15 @@ def get_greeting_response(language):
         )
     }
 
-    return greetings.get(language, greetings["english"])
+    return greetings.get(
+        language,
+        greetings["english"]
+    )
 
 
-# --------------------------------------------------
-# 8. SADNESS RESPONSE
-# --------------------------------------------------
+# ==================================================
+# 7. SADNESS RESPONSE
+# ==================================================
 
 def get_sad_response(language):
 
@@ -366,18 +361,17 @@ def get_sad_response(language):
         )
     }
 
-    return responses.get(language, responses["english"])
+    return responses.get(
+        language,
+        responses["english"]
+    )
 
 
-# --------------------------------------------------
-# 9. LANGUAGE-MATCHED ANSWERS
-# --------------------------------------------------
+# ==================================================
+# 8. LANGUAGE-MATCHED ANSWERS
+# ==================================================
 
 def translate_answer(answer, language):
-    """
-    Translate existing FAQ answers without changing
-    their original meaning.
-    """
 
     translations = {
 
@@ -446,14 +440,11 @@ def translate_answer(answer, language):
     return translations.get(answer, {}).get(language, answer)
 
 
-# --------------------------------------------------
-# 10. EMOTION-AWARE RESPONSE
-# --------------------------------------------------
+# ==================================================
+# 9. EMOTION-AWARE RESPONSE
+# ==================================================
 
 def add_emotion_tone(answer, emotion, language="english"):
-    """
-    Adjust response tone based on emotion and language.
-    """
 
     response_prefixes = {
 
@@ -485,47 +476,181 @@ def add_emotion_tone(answer, emotion, language="english"):
         }
     }
 
-    prefix = response_prefixes.get(
+    prefixes = response_prefixes.get(
         language,
         response_prefixes["english"]
-    ).get(emotion, "")
+    )
+
+    prefix = prefixes.get(emotion, "")
 
     return prefix + answer
 
 
-# --------------------------------------------------
-# 11. MAIN CHATBOT FUNCTION
-# --------------------------------------------------
+# ==================================================
+# 10. UNSUPPORTED VEHICLE DETECTION
+# ==================================================
+
+def is_unsupported_vehicle(question):
+
+    try:
+        return has_unsupported_vehicle(question)
+
+    except Exception:
+        return False
+
+
+# ==================================================
+# 11. GEMINI API
+# ==================================================
+
+def ask_gemini(question, results, history=None, language="english"):
+
+    if not GEMINI_API_KEY:
+        raise ValueError("Gemini API key is missing.")
+
+    from google import genai
+
+    client = genai.Client(
+        api_key=GEMINI_API_KEY
+    )
+
+    faq_context = ""
+
+    if results:
+
+        for item in results:
+
+            faq_context += (
+                "\nFAQ Question: "
+                + item.get("question", "")
+                + "\nFAQ Answer: "
+                + item.get("answer", "")
+                + "\n"
+            )
+
+    conversation_context = ""
+
+    if history:
+
+        for message in history:
+
+            role = message.get("role", "")
+
+            content = message.get("content", "")
+
+            if role in ("user", "assistant"):
+
+                conversation_context += (
+                    role.capitalize()
+                    + ": "
+                    + content
+                    + "\n"
+                )
+
+    language_instructions = {
+
+        "english": "Respond in English.",
+
+        "malay": "Respond in Bahasa Melayu.",
+
+        "manglish": (
+            "Respond naturally in Manglish, "
+            "mixing Bahasa Melayu and English."
+        )
+    }
+
+    prompt = f"""
+You are RentGPT, a helpful car rental chatbot.
+
+RULES:
+1. Answer using the provided car rental FAQ information.
+2. Do not invent car rental policies, prices, fees or conditions.
+3. If the FAQ does not contain the answer, say you do not have
+   enough information and recommend contacting the support team.
+4. Keep your answers clear, friendly and concise.
+5. Follow the user's language.
+6. Use the conversation history to understand follow-up questions.
+7. Do not repeat the entire FAQ unnecessarily.
+
+LANGUAGE:
+{language_instructions.get(language, "Respond in English.")}
+
+CONVERSATION HISTORY:
+{conversation_context}
+
+FAQ INFORMATION:
+{faq_context}
+
+CURRENT QUESTION:
+{question}
+
+YOUR ANSWER:
+"""
+
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=prompt,
+        config={
+            "temperature": 0.2,
+            "max_output_tokens": 2048
+        }
+    )
+
+    answer = getattr(response, "text", None)
+
+    if answer and answer.strip():
+
+        return answer.strip()
+
+    return None
+
+
+# ==================================================
+# 12. MAIN CHATBOT FUNCTION
+# ==================================================
 
 def get_answer(question, history=None, csv_path=None):
 
     if not question or not question.strip():
-        return "Please enter a question."
 
-    dataset = Path(csv_path) if csv_path else CSV_PATH
+        return {
+            "answer": "Please enter a question.",
+            "source": None
+        }
+
+    question = mask_personal_data(
+        question.strip()
+    )
+
+    history = clean_history(history)
 
     # Detect emotion and language.
     emotion = detect_emotion(question)
+
     language = detect_language(question)
 
     print("Detected emotion:", emotion)
+
     print("Detected language:", language)
 
-    # Handle greetings directly.
+    # Handle greetings.
     if detect_greeting(question):
 
-        print("Greeting detected.")
+        return {
+            "answer": get_greeting_response(language),
+            "source": None
+        }
 
-        return get_greeting_response(language)
+    # Handle unsupported vehicles.
+    if is_unsupported_vehicle(question):
 
-    # Handle standalone sadness directly.
+        return {
+            "answer": UNSUPPORTED_VEHICLE_REPLY,
+            "source": None
+        }
+
+    # Handle standalone sadness.
     if emotion == "sad":
-
-        print("Sadness detected.")
-
-        # If the user only expresses sadness, respond empathetically.
-        # If they also ask a rental question, continue to FAQ retrieval.
-        contextual_question = question.lower()
 
         rental_words = [
             "car", "cars", "kereta",
@@ -538,182 +663,172 @@ def get_answer(question, history=None, csv_path=None):
         has_rental_question = any(
             re.search(
                 r"\b" + re.escape(word) + r"\b",
-                contextual_question
+                question.lower()
             )
             for word in rental_words
         )
 
         if not has_rental_question:
-            return get_sad_response(language)
+
+            return {
+                "answer": get_sad_response(language),
+                "source": None
+            }
+
+    dataset = (
+        Path(csv_path)
+        if csv_path
+        else CSV_PATH
+    )
 
     if not dataset.exists():
-        return FALLBACK_REPLY
 
-    try:
+        return {
+            "answer": FALLBACK_REPLY,
+            "source": None
+        }
 
-        # Build contextual question using conversation memory.
-        contextual_question = build_contextual_question(
-            question.strip(),
-            history
-        )
+    # Build contextual question.
+    contextual_question = build_contextual_question(
+        question,
+        history
+    )
 
-        # Search CSV dataset.
-        print("Searching CSV dataset...")
+    print("Searching FAQ dataset...")
 
-        results = retrieve_answer(
-            contextual_question,
-            dataset,
-            top_k=3,
-            threshold=0.60
-        )
+    # Retrieve relevant FAQ information.
+    results = retrieve_answer(
+        contextual_question,
+        dataset,
+        top_k=TOP_K,
+        threshold=RETRIEVAL_THRESHOLD
+    )
 
-        if not results:
+    if not results:
 
-            print("No relevant information found.")
+        print("No relevant FAQ found.")
 
-            if emotion == "sad":
-                return get_sad_response(language)
+        if emotion == "sad":
 
-            return add_emotion_tone(
+            answer = get_sad_response(language)
+
+        else:
+
+            answer = add_emotion_tone(
                 FALLBACK_REPLY,
                 emotion,
                 language
             )
 
-        print("CSV information retrieved successfully.")
-
-        # Get the best matching CSV answer.
-        fallback_answer = results[0]["answer"]
-
-        # CSV-FIRST MODE.
-        if not USE_GEMINI:
-
-            print("CSV-first mode enabled.")
-            print("Returning CSV answer directly.")
-
-            translated_answer = translate_answer(
-                fallback_answer,
-                language
-            )
-
-            return add_emotion_tone(
-                translated_answer,
-                emotion,
-                language
-            )
-
-        # Check Gemini API key.
-        if not GEMINI_API_KEY:
-
-            print("WARNING: Gemini API key not found.")
-            print("Using CSV answer instead.")
-
-            translated_answer = translate_answer(
-                fallback_answer,
-                language
-            )
-
-            return add_emotion_tone(
-                translated_answer,
-                emotion,
-                language
-            )
-
-        # Build Gemini prompt.
-        prompt = build_prompt(
-            contextual_question,
-            results
-        )
-
-        language_instructions = {
-            "english": "Respond in English.",
-            "malay": "Respond in Bahasa Melayu.",
-            "manglish": (
-                "Respond naturally in Manglish, "
-                "mixing Bahasa Melayu and English."
-            )
+        return {
+            "answer": answer,
+            "source": None
         }
 
-        prompt += (
-            "\n\nLanguage instruction: "
-            + language_instructions[language]
-        )
+    print("FAQ retrieved successfully.")
 
-        # Connect to Gemini.
-        print("Connecting to Gemini API...")
+    fallback_answer = results[0]["answer"]
 
-        client = genai.Client(
-            api_key=GEMINI_API_KEY
-        )
+    matched_question = results[0].get("question")
 
-        print("Gemini API is being called...")
+    # ==================================================
+    # CSV-FIRST MODE
+    # ==================================================
 
-        interaction = client.interactions.create(
-            model=GEMINI_MODEL,
-            input=prompt,
-            generation_config={
-                "temperature": 0.2,
-                "max_output_tokens": 65536,
-                "thinking_level": "medium"
-            }
-        )
+    if not USE_GEMINI:
 
-        # Extract generated response.
-        if hasattr(interaction, "output_text"):
-
-            answer = interaction.output_text
-
-        elif getattr(interaction, "steps", None):
-
-            answer = extract_response_text(
-                interaction.steps[-1]
-            )
-
-        else:
-
-            answer = None
-
-        if answer:
-
-            print("Gemini response received!")
-
-            return add_emotion_tone(
-                answer.strip(),
-                emotion,
-                language
-            )
-
-        print("Gemini returned an empty response.")
+        print("CSV-first mode enabled.")
 
         translated_answer = translate_answer(
             fallback_answer,
             language
         )
 
-        return add_emotion_tone(
+        final_answer = add_emotion_tone(
             translated_answer,
             emotion,
             language
         )
+
+        return {
+            "answer": final_answer,
+            "source": matched_question
+        }
+
+    # ==================================================
+    # GEMINI MODE
+    # ==================================================
+
+    if not GEMINI_API_KEY:
+
+        print("Gemini API key not found.")
+
+        translated_answer = translate_answer(
+            fallback_answer,
+            language
+        )
+
+        final_answer = add_emotion_tone(
+            translated_answer,
+            emotion,
+            language
+        )
+
+        return {
+            "answer": final_answer,
+            "source": matched_question
+        }
+
+    try:
+
+        print("Connecting to Gemini API...")
+
+        answer = ask_gemini(
+            contextual_question,
+            results,
+            history,
+            language
+        )
+
+        if answer:
+
+            print("Gemini response received.")
+
+            final_answer = add_emotion_tone(
+                answer,
+                emotion,
+                language
+            )
+
+            return {
+                "answer": final_answer,
+                "source": matched_question
+            }
+
+        print("Gemini returned an empty response.")
 
     except Exception as error:
 
-        print("Chatbot API error:", error)
-        print("Using CSV answer as fallback.")
+        print("Gemini API error:", error)
 
-        fallback = (
-            fallback_answer
-            if "fallback_answer" in locals()
-            else FALLBACK_REPLY
-        )
+        print("Using FAQ fallback.")
 
-        translated_answer = translate_answer(
-            fallback,
-            language
-        )
+    # ==================================================
+    # FALLBACK
+    # ==================================================
 
-        return add_emotion_tone(
-            translated_answer,
-            emotion,
-            language
-        )
+    translated_answer = translate_answer(
+        fallback_answer,
+        language
+    )
+
+    final_answer = add_emotion_tone(
+        translated_answer,
+        emotion,
+        language
+    )
+
+    return {
+        "answer": final_answer,
+        "source": matched_question
+    }
