@@ -1,30 +1,20 @@
+# Quick manual check of the chatbot. Run from the project folder:
+# python -m tests.test_chatbot
 
 from src.chatbot import get_answer
 
-# Test 1: Car availability
-print("TEST 1: Car Availability")
-print(get_answer(
-    "What cars are available?",
-    "data/sample_qa.csv"
-))
+DATASET = "data/car_rental_faq.csv"
 
-# Test 2: Booking
-print("\nTEST 2: Booking")
-print(get_answer(
-    "How can I book a car?",
-    "data/sample_qa.csv"
-))
+checks = [
+    ("TEST 1: Car types", "What types of cars are available for rent?"),
+    ("TEST 2: Booking", "How do I book a rental car?"),
+    ("TEST 3: Unknown question", "What is the weather today?"),
+    ("TEST 4: Empty question", ""),
+]
 
-# Test 3: Unknown question
-print("\nTEST 3: Unknown Question")
-print(get_answer(
-    "What is the weather today?",
-    "data/sample_qa.csv"
-))
-
-# Test 4: Empty question
-print("\nTEST 4: Empty Question")
-print(get_answer(
-    "",
-    "data/sample_qa.csv"
-))
+for title, question in checks:
+    result = get_answer(question, csv_path=DATASET)
+    print("\n" + title)
+    print(result["answer"])
+    if result.get("source"):
+        print("Source:", result["source"])
