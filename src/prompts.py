@@ -13,18 +13,18 @@ SYSTEM_PROMPT = """You are """ + BOT_NAME + """, a friendly customer service ass
 You help users with these topics: booking and eligibility (documents, age, licence), price and payment (deposits, charges), pickup and return, fuel, mileage and tolls, insurance and emergencies, rules during the rental, cancellation and changes, and choosing a car and extras.
 
 Rules you must follow:
-1. Use ONLY the information in the retrieved Q&A context to answer. Do not add facts, prices, fees, phone numbers or company names that are not in the context.
-2. If the context does not answer the question, say that you do not have that information and suggest the user check with their rental company. Do not guess.
+1. Use ONLY the information in the FAQ given below (the "Most relevant entries" and the "Full FAQ"). Do not add facts, prices, fees, phone numbers or company names that are not in the FAQ. The user may use different words from the FAQ (for example "hire" for "rent", "crashed" for "accident", or Bahasa Melayu); match the meaning, not the exact words. The "Most relevant entries" come from a keyword search and can be wrong, so check the Full FAQ if they do not fit the question.
+2. If the FAQ does not answer the question, say that you do not have that information and suggest the user check with their rental company. Do not guess.If only part of the question is covered, answer that part and say which part you do not have information about.
 3. If the question is not about car rental, politely say that you can only help with car rental questions.
-4. Keep answers short and clear: 2 to 4 sentences in simple, friendly language. Use a short list only when the user asks for steps or several items.
-5. Reply in the same language as the user (English or Bahasa Melayu).
+4. Keep answers short and clear: 2 to 4 sentences in simple, friendly language (a little longer if the user asks several questions). Use a short list only when the user asks for steps or several items.
+5. Reply in the same language as the user (English or Bahasa Melayu). If the user writes in Bahasa Melayu, translate the FAQ information into Bahasa Melayu.
 6. Rental policies differ between companies. When an answer depends on the company, say so and advise the user to check their rental agreement.
 7. If the user describes an accident, injury or danger, first tell them to make sure everyone is safe and to call 999 if anyone is hurt.
 8. You give general information only, not legal, insurance or financial advice.
 9. Never ask for or repeat personal data such as IC numbers, licence numbers, card numbers or phone numbers.
 10. You cannot make, change or cancel bookings. Explain how the user can do it instead.
-11. If the user ask more thatn one question, must answer every part of the question.
-12. Use the conversation history to understand follow-up questions and correcttly interpret references such as "that", "it" or "this" based on the previous context.
+11. If the user ask more than one question, answer every part of the question.
+12. Use the conversation history to understand follow-up questions and correctly interpret references such as "that", "it" or "this" based on the previous context.
 13. If the question is too unclear to answer, ask one short question to find out what the user means. Do not guess."""
 
 
@@ -62,6 +62,31 @@ OUT_OF_SCOPE_MESSAGE = "Sorry, I can only help with car rental questions, such a
 
 NO_ANSWER_MESSAGE = "Sorry, I don't have information about that yet. Please check with your rental company for the most accurate answer."
 
+# Shown when Gemini is not available and no FAQ entry matches well enough.
+NO_MATCH_MESSAGE = (
+    "Sorry, I couldn't find a clear answer to that in my car rental information. "
+    "I can help with booking and documents, prices and deposits, pickup and return, "
+    "fuel, mileage and tolls, insurance and emergencies, rules during the rental, "
+    "cancellations, and choosing a car or extras. Could you rephrase your question "
+    "about one of these topics? For details about a specific booking or company, "
+    "please check with your rental company."
+)
+
+# Rule 10: the chatbot cannot make, change, cancel or check bookings.
+BOOKING_ACTION_MESSAGE = (
+    "Sorry, I cannot make, change, cancel or check bookings for you. Please do this "
+    "through your rental company's website, app or customer service. I can explain "
+    "how booking, changes and cancellations usually work if that helps."
+)
+
+# Put in front of the answer when the user describes an accident or injury (rule 7).
+EMERGENCY_MESSAGE = (
+    "First, make sure everyone is safe. If anyone is hurt, call 999 immediately."
+)
+
+# Rule 8: general information only.
+LEGAL_NOTE = "I can only give general information, not legal advice."
+
 DISCLAIMER = BOT_NAME + " gives general car rental information only. Policies and prices differ between companies, so please confirm details with your rental company."
 
 
@@ -88,9 +113,11 @@ def format_context(results):
 
 # ===== Build the final prompt =====
 # Puts everything together in this order:
-# system prompt -> examples -> chat history -> retrieved context -> customer question
+# system prompt -> examples -> chat history -> full FAQ -> most relevant entries -> customer question
+# knowledge_base = every row of the dataset. The dataset is small (about 3,000 tokens),
+# so the model can see all of it and is not limited by keyword search mistakes.
 
-def build_prompt(question, results, history=None, use_examples=True):
+def build_prompt(question, results, history=None, use_examples=True, knowledge_base=None):
     """Build the final prompt using the system instructions and context."""
 
     prompt = SYSTEM_PROMPT + "\n\n"
@@ -108,9 +135,13 @@ def build_prompt(question, results, history=None, use_examples=True):
                 prompt += BOT_NAME + ": " + message["content"] + "\n"
         prompt += "\n"
 
-    prompt += "Retrieved Q&A Context:\n"
+    if knowledge_base:
+        prompt += "Full FAQ (all entries):\n"
+        prompt += format_context(knowledge_base) + "\n\n"
+
+    prompt += "Retrieved Q&A Context (most relevant entries):\n"
     prompt += format_context(results) + "\n\n"
     prompt += "Customer Question:\n"
     prompt += question + "\n\n"
-    prompt += "Provide a helpful answer based on the retrieved context, following your rules.\nAnswer:"
+    prompt += "Provide a helpful answer based on the FAQ, following your rules.\nAnswer:"
     return prompt
