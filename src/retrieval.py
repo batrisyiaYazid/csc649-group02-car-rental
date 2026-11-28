@@ -1,6 +1,6 @@
-
 import csv
 import re
+from pathlib import Path
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
@@ -10,11 +10,10 @@ from sklearn.metrics.pairwise import cosine_similarity
 # 1. LOAD QUESTION AND ANSWER DATA
 # --------------------------------------------------
 
-def load_qa_data(csv_path):
-    """Load questions and answers from a CSV dataset."""
+def load_qa_rows(csv_path):
+    """Load the dataset as a list of dicts with question, answer and category."""
 
-    questions = []
-    answers = []
+    rows = []
 
     with open(csv_path, "r", encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file)
@@ -25,10 +24,25 @@ def load_qa_data(csv_path):
         for row in reader:
             question = (row.get("question") or "").strip()
             answer = (row.get("answer") or "").strip()
+            category = (row.get("category") or "").strip()
 
             if question and answer:
-                questions.append(question)
-                answers.append(answer)
+                rows.append({
+                    "question": question,
+                    "answer": answer,
+                    "category": category,
+                })
+
+    return rows
+
+
+def load_qa_data(csv_path):
+    """Load questions and answers from a CSV dataset (kept for existing code and tests)."""
+
+    rows = load_qa_rows(csv_path)
+
+    questions = [row["question"] for row in rows]
+    answers = [row["answer"] for row in rows]
 
     return questions, answers
 
@@ -51,7 +65,7 @@ def has_unsupported_vehicle(question):
         "bicycle"
     ]
 
-    words = question.lower().replace("-", " ").split()
+    words = normalize_question(question.replace("-", " ")).split()
 
     return any(vehicle in words for vehicle in unsupported_vehicles)
 
@@ -73,15 +87,69 @@ def normalize_question(question):
 
     return question.strip()
 
+# --------------------------------------------------
+# 4. BUILD (AND CACHE) THE SEARCH INDEX
+# --------------------------------------------------
+
+# Weight of the match against the dataset question.
+# The rest of the score comes from matching the question + answer + category,
+# so words that only appear in an answer (e.g. "RON95", "grace period") still help.
+QUESTION_WEIGHT = 0.7
+
+# The index is built once per dataset file and rebuilt only if the file changes.
+_INDEX_CACHE = {}
+
+
+def _build_index(csv_path):
+
+    path = Path(csv_path)
+    key = str(path.resolve())
+    modified = path.stat().st_mtime
+
+    cached = _INDEX_CACHE.get(key)
+    if cached and cached["modified"] == modified:
+        return cached
+
+    rows = load_qa_rows(path)
+
+    index = {"modified": modified, "rows": rows}
+
+    if rows:
+        question_vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
+        question_matrix = question_vectorizer.fit_transform(
+            [normalize_question(row["question"]) for row in rows]
+        )
+
+        full_vectorizer = TfidfVectorizer(
+            stop_words="english", ngram_range=(1, 2), sublinear_tf=True
+        )
+        full_matrix = full_vectorizer.fit_transform(
+            [
+                normalize_question(row["category"] + " " + row["question"] + " " + row["answer"])
+                for row in rows
+            ]
+        )
+
+        index.update({
+            "question_vectorizer": question_vectorizer,
+            "question_matrix": question_matrix,
+            "full_vectorizer": full_vectorizer,
+            "full_matrix": full_matrix,
+        })
+
+    _INDEX_CACHE[key] = index
+    return index
 
 # --------------------------------------------------
-# 4. RETRIEVE RELEVANT ANSWERS
+# 5. RETRIEVE RELEVANT ANSWERS
 # --------------------------------------------------
 
 def retrieve_answer(question, csv_path, top_k=3, threshold=0.35):
     """
-    Retrieve the most relevant answers using TF-IDF
+    Retrieve the most relevant Q&A entries using TF-IDF
     and cosine similarity.
+
+    Each result has "question", "answer", "category" and "score".
     """
 
     # Check empty question
@@ -96,59 +164,50 @@ def retrieve_answer(question, csv_path, top_k=3, threshold=0.35):
     if has_unsupported_vehicle(question):
         return []
 
-    # Load CSV dataset
-    questions, answers = load_qa_data(csv_path)
+    # Load the index
+    index = _build_index(csv_path)
+    rows = index["rows"]
 
-    if not questions:
+    if not rows:
         return []
 
-    # Normalize dataset questions
-    normalized_questions = [
-        normalize_question(q) for q in questions
-    ]
-
-    # Normalize user's question
+     # Normalize user's question
     normalized_user_question = normalize_question(question)
 
-    # Create TF-IDF vectorizer
-    vectorizer = TfidfVectorizer(
-        stop_words="english",
-        ngram_range=(1, 2)
-    )
-
-    # Convert questions into TF-IDF vectors
-    question_vectors = vectorizer.fit_transform(normalized_questions)
-
-    # Convert user's question into a vector
-    user_vector = vectorizer.transform([normalized_user_question])
+    # Convert user's question into vectors:
+    question_vector = index["question_vectorizer"].transform([normalized_user_question])
+    full_vector = index["full_vectorizer"].transform([normalized_user_question])
 
     # Check whether there are common words
-    if user_vector.nnz == 0:
+    if question_vector.nnz == 0 and full_vector.nnz == 0:
         return []
+    # Calculate cosine similarity 
+    question_scores = cosine_similarity(question_vector, index["question_matrix"])[0]
+    full_scores = cosine_similarity(full_vector, index["full_matrix"])[0]
 
-    # Calculate cosine similarity
-    similarities = cosine_similarity(
-        user_vector,
-        question_vectors
-    )[0]
+    similarities = (
+        QUESTION_WEIGHT * question_scores
+        + (1 - QUESTION_WEIGHT) * full_scores
+    )
 
     # Rank questions by similarity score
     ranked_indices = similarities.argsort()[::-1]
 
     results = []
 
-    for index in ranked_indices:
+    for position in ranked_indices:
 
-        score = similarities[index]
+        score = float(similarities[position])
 
         # Stop when similarity is below threshold
         if score < threshold:
             break
 
         results.append({
-            "question": questions[index],
-            "answer": answers[index],
-            "score": float(score)
+            "question": rows[position]["question"],
+            "answer": rows[position]["answer"],
+            "category": rows[position]["category"],
+            "score": score,
         })
 
         # Stop after retrieving top_k results
