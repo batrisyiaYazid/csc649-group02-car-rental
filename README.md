@@ -82,7 +82,7 @@ csc649-group02-car-rental/
 - Preprocessing: Rows with an empty question or answer are skipped. Questions are lowercased and punctuation is removed before TF-IDF matching (unigrams and bigrams, English stop words removed).
 
 # Model Details
-- Model/API: The chatbot uses Google Gemini 3.8 Flash as the intended generative AI model, integrated through the Google GenAI Python SDK.
+- Model/API: The chatbot uses Google Gemini 3.1 Flash Lite as the intended generative AI model, integrated through the Google GenAI Python SDK.
 
 - Why chosen: 
    1. Free-tier availability: Provides an accessible option for student development and testing, subject to API usage limits.
@@ -103,6 +103,7 @@ csc649-group02-car-rental/
 - Only answers question in the datasets (Q&A pairs).
 - May give wrong answers that outside the domain.
 - The chatbot gives general information only. It cannot make, change or cancel bookings and is not legal or insurance advice.
+- The chatbot uses the Gemini free tier (`gemini-3.1-flash-lite`), which limits requests per minute and per day (500 requests per day), so heavy testing or demos can hit the limit, and when a request fails or times out the chatbot falls back to the matching answer from the dataset.
 
 # GenAI use
 
