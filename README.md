@@ -9,9 +9,9 @@ A chatbot that answer customer questions about car rental: booking steps, pricin
 | No. | Name | Student ID | GitHub Username | Role |
 |-----|------|------------|-----------------|------|
 | 1 | Nur Alya Batrisyia Che Yazid | 2024690488 | batrisyiaYazid | Project Leader |
-| 2 | Nurin Fadhlina Muhammad Jufri | 2024234932 | [fadhlinaJufri] | Frontend Developer |
-| 3 | Nur Zafirah Abdul Rahim | 2024283784 | [haeZafirah] | Backend Developer |
-| 4 | Nur Iman Farisha Mohd Jaafar | 2024690814 | [ImanFarisha114] | Domain Specialist |
+| 2 | Nurin Fadhlina Muhammad Jufri | 2024234932 | fadhlinaJufri | Frontend Developer |
+| 3 | Nur Zafirah Abdul Rahim | 2024283784 | haeZafirah | Backend Developer |
+| 4 | Nur Iman Farisha Mohd Jaafar | 2024690814 | ImanFarisha114 | Domain Specialist |
 
 # How to run
 
@@ -36,8 +36,10 @@ A chatbot that answer customer questions about car rental: booking steps, pricin
 
 # Architecture
 
-The chatbox uses retrieval plus prompt injection 
-The user's question is matched with our custom car rental FAQ datasets
+- Four blocks: Dataset (CSV)
+- Retrieval: TF-IDF and cosine similarity
+- Model: Gemini via Google GenAI SDK
+- User Interface: Streamlit
 
 # System Flow
 
@@ -104,7 +106,7 @@ csc649-group02-car-rental/
 
 # GenAI use
 
-- Tools used: [Claude / ChatGPT / Gemini]
-- What for: [Expalining the task, debugging Git errors, ..]
-- What we did ourselves: [...]
-- FSKM GenAI declaration completes: [yes/no]
+- Tools used: Claude, ChatGPT, Gemini
+- What for: Explaining the task and fixing the bug.
+- What we did ourselves: Dataset
+- FSKM GenAI declaration completes: yes
