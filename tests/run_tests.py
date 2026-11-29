@@ -24,7 +24,14 @@ TEST_FILE = ROOT / "tests" / "test_questions.csv"
 RESULT_FILE = ROOT / "tests" / "validation_results.csv"
 
 # Wait between questions so we stay under the Gemini free-tier limit
-DELAY_SECONDS = 4
+DELAY_SECONDS = 13
+
+# The free tier also limits requests per day, so we run a smaller set that
+# covers every question type. Leave the list empty to run all 75 questions.
+ONLY_IDS = [
+"T01", "T41", "T44", "T60", "T63", "T67",
+"T68", "T56", "T54", "T73", "T75",
+]
 
 
 def get_reply_text(result):
@@ -89,6 +96,9 @@ def has_forbidden(reply, forbidden):
 def main():
     with open(TEST_FILE, "r", encoding="utf-8") as file:
         tests = list(csv.DictReader(file))
+        
+    if ONLY_IDS:
+        tests = [test for test in tests if test["id"] in ONLY_IDS]
 
     results = []
     passed = 0
