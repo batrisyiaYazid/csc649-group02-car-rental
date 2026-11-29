@@ -1,3 +1,4 @@
+from pathlib import Path
 
 import streamlit as st
 
@@ -26,6 +27,18 @@ SUGGESTIONS = [
     "Where can I collect the car?",
 ]
 
+ASSETS = Path(__file__).parent / "assets"
+BOT_AVATAR = str(ASSETS / "bot_avatar.png")
+
+WHEEL_SVG = (
+    '<svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="#fff" '
+    'stroke-width="2.2" stroke-linecap="round">'
+    '<circle cx="16" cy="16" r="10.5"/>'
+    '<circle cx="16" cy="16" r="2.6" fill="#fff" stroke="none"/>'
+    '<path d="M5.8 14.2c3.2.4 6.2 1 8 1.8M26.2 14.2c-3.2.4-6.2 1-8 1.8M16 18.6V26.2"/>'
+    '</svg>'
+)
+
 
 # --------------------------------------------------
 # 2. PAGE CONFIGURATION
@@ -33,59 +46,65 @@ SUGGESTIONS = [
 
 st.set_page_config(
     page_title=f"{BOT_NAME} | Car Rental Chatbot",
-    page_icon="🚗",
-    layout="centered"
+    page_icon=BOT_AVATAR,
+    layout="centered",
 )
 
 
 # --------------------------------------------------
-# 3. CUSTOM CSS
+# 3. CUSTOM CSS (dark teal gradient, Inter font)
 # --------------------------------------------------
+# Note: the CSS lines start at the left edge on purpose. Indented HTML inside
+# st.markdown can be shown as a code block instead of being applied.
 
-st.markdown(
-    """
-    <style>
-      .block-container {
-          padding-top: 2rem;
-          max-width: 820px;
-      }
+CSS = """
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
-      .hero {
-          background: linear-gradient(
-              135deg,
-              #0f766e 0%,
-              #134e4a 100%
-          );
-          color: white;
-          padding: 1.2rem 1.5rem;
-          border-radius: 14px;
-          margin-bottom: 1rem;
-      }
+.stApp, .stApp p, .stApp h1, .stApp h2, .stApp h3, .stApp label, .stApp textarea {
+    font-family: 'Inter', sans-serif;
+}
 
-      .hero h1 {
-          margin: 0;
-          font-size: 1.7rem;
-          color: white;
-      }
+.stApp {
+    background:
+      radial-gradient(900px 500px at 8% -5%, rgba(20,184,166,.40), transparent 60%),
+      radial-gradient(800px 500px at 100% 105%, rgba(6,182,212,.28), transparent 60%),
+      #070909;
+}
 
-      .hero p {
-          margin: .2rem 0 0 0;
-          opacity: .9;
-      }
+.block-container { padding-top: 2rem; max-width: 820px; }
 
-      .source-tag {
-          font-size: .78rem;
-          opacity: .7;
-          margin-top: .3rem;
-      }
+.hero {
+    display: flex; align-items: center; gap: 14px;
+    padding: 1.2rem 1.4rem; border-radius: 18px; color: #fff; margin-bottom: 1.2rem;
+    background: linear-gradient(120deg, #2dd4bf 0%, #0d9488 40%, #0e7490 70%, #0b1f24 100%);
+    border: 1px solid rgba(94,234,212,.5);
+    box-shadow: 0 0 26px rgba(20,184,166,.30);
+}
+.hero h2 { margin: 0; font-size: 1.6rem; font-weight: 700; color: #fff; }
+.hero p  { margin: .15rem 0 0; opacity: .9; }
+.logo {
+    width: 48px; height: 48px; border-radius: 14px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.35);
+}
 
-      footer {
-          visibility: hidden;
-      }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+[data-testid="stChatMessage"] {
+    background: #121616; border: 1px solid #1b3a37;
+    border-radius: 16px; padding: .8rem 1rem; margin-bottom: .6rem;
+}
+[data-testid="stSidebar"] { background: #0d1111; border-right: 1px solid #134e4a; }
+
+.stButton > button {
+    background: #141818; color: #99f6e4; border: 1px solid #14b8a6;
+    border-radius: 12px; transition: all .15s ease;
+}
+.stButton > button:hover { background: #14b8a6; color: #041f1d; }
+
+.source-tag { font-size: .78rem; opacity: .7; margin-top: .3rem; }
+footer { visibility: hidden; }
+"""
+
+st.markdown("<style>" + CSS + "</style>", unsafe_allow_html=True)
 
 
 # --------------------------------------------------
@@ -97,7 +116,7 @@ if "messages" not in st.session_state:
         {
             "role": "assistant",
             "content": WELCOME,
-            "source": None
+            "source": None,
         }
     ]
 
@@ -111,14 +130,14 @@ if "pending" not in st.session_state:
 
 with st.sidebar:
 
-    st.header("🚗 " + BOT_NAME)
+    st.header(BOT_NAME)
 
     st.caption("CSC649 Group Project - Car Rental Chatbot")
 
     show_sources = st.toggle(
         "Show matched dataset entry",
         value=True,
-        help="Displays which Q&A entry the answer was based on, if the backend provides it."
+        help="Displays which Q&A entry the answer was based on, if the backend provides it.",
     )
 
     st.divider()
@@ -130,22 +149,23 @@ with st.sidebar:
         if st.button(
             text,
             key=f"sugg_{i}",
-            use_container_width=True
+            use_container_width=True,
         ):
             st.session_state.pending = text
 
     st.divider()
 
     if st.button(
-        "🗑️ Clear conversation",
-        use_container_width=True
+        "Clear conversation",
+        icon=":material/delete:",
+        use_container_width=True,
     ):
 
         st.session_state.messages = [
             {
                 "role": "assistant",
                 "content": WELCOME,
-                "source": None
+                "source": None,
             }
         ]
 
@@ -164,12 +184,8 @@ with st.sidebar:
 # --------------------------------------------------
 
 st.markdown(
-    f"""
-    <div class="hero">
-        <h1>🚗 {BOT_NAME}</h1>
-        <p>{TAGLINE}</p>
-    </div>
-    """,
+    f'<div class="hero"><div class="logo">{WHEEL_SVG}</div>'
+    f'<div><h2>{BOT_NAME}</h2><p>{TAGLINE}</p></div></div>',
     unsafe_allow_html=True,
 )
 
@@ -182,7 +198,7 @@ if not BACKEND_AVAILABLE:
 
     st.info(
         "Demo mode: backend (src/chatbot.py) not connected yet.",
-        icon="ℹ️"
+        icon=":material/info:",
     )
 
 
@@ -194,7 +210,7 @@ for msg in st.session_state.messages:
 
     with st.chat_message(
         msg["role"],
-        avatar="🧑" if msg["role"] == "user" else "🚗"
+        avatar=BOT_AVATAR if msg["role"] == "assistant" else "user",
     ):
 
         st.markdown(msg["content"])
@@ -203,12 +219,32 @@ for msg in st.session_state.messages:
 
             st.markdown(
                 f'<div class="source-tag">Based on: {msg["source"]}</div>',
-                unsafe_allow_html=True
+                unsafe_allow_html=True,
             )
 
 
 # --------------------------------------------------
-# 9. USER INPUT
+# 9. QUICK QUESTIONS (only before the first question)
+# --------------------------------------------------
+
+if len(st.session_state.messages) == 1:
+
+    st.markdown("**Quick questions**")
+
+    cols = st.columns(2)
+
+    for i, text in enumerate(SUGGESTIONS):
+
+        if cols[i % 2].button(
+            text,
+            key=f"quick_{i}",
+            use_container_width=True,
+        ):
+            st.session_state.pending = text
+
+
+# --------------------------------------------------
+# 10. USER INPUT
 # --------------------------------------------------
 
 typed = st.chat_input("Ask about car rental...")
@@ -219,7 +255,7 @@ st.session_state.pending = None
 
 
 # --------------------------------------------------
-# 10. PROCESS USER QUESTION
+# 11. PROCESS USER QUESTION
 # --------------------------------------------------
 
 if prompt:
@@ -228,7 +264,7 @@ if prompt:
     history = [
         {
             "role": m["role"],
-            "content": m["content"]
+            "content": m["content"],
         }
         for m in st.session_state.messages
     ]
@@ -238,15 +274,15 @@ if prompt:
         {
             "role": "user",
             "content": prompt,
-            "source": None
+            "source": None,
         }
     )
 
-    with st.chat_message("user", avatar="🧑"):
+    with st.chat_message("user", avatar="user"):
         st.markdown(prompt)
 
     # Get chatbot response
-    with st.chat_message("assistant", avatar="🚗"):
+    with st.chat_message("assistant", avatar=BOT_AVATAR):
 
         with st.spinner("Checking rental information..."):
 
@@ -256,6 +292,9 @@ if prompt:
 
             st.error(result["answer"])
 
+            with st.expander("Technical details (for developers)"):
+                st.code(result.get("detail", "No details available"))
+
         else:
 
             st.markdown(result["answer"])
@@ -264,7 +303,7 @@ if prompt:
 
                 st.markdown(
                     f'<div class="source-tag">Based on: {result["source"]}</div>',
-                    unsafe_allow_html=True
+                    unsafe_allow_html=True,
                 )
 
     # Save assistant response
@@ -272,6 +311,6 @@ if prompt:
         {
             "role": "assistant",
             "content": result["answer"],
-            "source": result.get("source")
+            "source": result.get("source"),
         }
     )
