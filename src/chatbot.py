@@ -25,7 +25,7 @@ load_dotenv(BASE_DIR / ".env")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_MODEL = "gemini-3.1-flash-lite"
 
 # Our custom dataset (48 Q&A pairs).
 CSV_PATH = BASE_DIR / "data" / "car_rental_faq.csv"
