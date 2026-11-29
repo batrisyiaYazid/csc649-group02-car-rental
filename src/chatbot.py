@@ -214,7 +214,11 @@ def get_client():
 
     if _client is None:
         from google import genai
-        _client = genai.Client(api_key=GEMINI_API_KEY)
+        from google.genai import types
+        _client = genai.Client(
+            api_key=GEMINI_API_KEY,
+            http_options=types.HttpOptions(timeout=30000),  # stop waiting after 30 seconds
+            )
 
     return _client
 
