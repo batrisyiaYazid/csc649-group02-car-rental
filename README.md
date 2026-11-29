@@ -82,6 +82,7 @@ csc649-group02-car-rental/
 - Preprocessing: Rows with an empty question or answer are skipped. Questions are lowercased and punctuation is removed before TF-IDF matching (unigrams and bigrams, English stop words removed).
 
 # Model Details
+
 - Model/API: The chatbot uses Google Gemini 3.1 Flash Lite as the intended generative AI model, integrated through the Google GenAI Python SDK.
 
 - Why chosen: 
@@ -97,9 +98,13 @@ csc649-group02-car-rental/
    - Retrieval: top-k = 3 results, similarity threshold = 0.60
 
 - Method: Retrieval of the closest questions (TF-IDF + cosine similarity) followed by context injection into the prompt. Fine-tuning: not used.
-- What the bot does when it cannot answer: If no datasets entry has the similarity threshold, the chatbox will reply 
+- What the bot does when it cannot answer: If no datasets entry has the similarity threshold, the chatbox will reply
+
+- Validation : (11-question subset, Gemini 3.1 Flash-Lite)
+- 11/11 PASS after manual marking, with no invented prices or facts. Compared with the dataset-only fallback (6 PASS, 3 PARTIAL, 2 FAIL), Gemini fixed the Malay question, the two-part insurance/CDW question, informal wording ("hire", "old") and typos. One setup message timed out and the system correctly used the dataset fallback.
 
 # Limitation
+
 - Only answers question in the datasets (Q&A pairs).
 - May give wrong answers that outside the domain.
 - The chatbot gives general information only. It cannot make, change or cancel bookings and is not legal or insurance advice.
