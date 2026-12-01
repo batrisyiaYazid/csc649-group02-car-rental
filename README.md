@@ -110,6 +110,9 @@ csc649-group02-car-rental/
 - The chatbot gives general information only. It cannot make, change or cancel bookings and is not legal or insurance advice.
 - The chatbot uses the Gemini free tier (`gemini-3.1-flash-lite`), which limits requests per minute and per day (500 requests per day), so heavy testing or demos can hit the limit, and when a request fails or times out the chatbot falls back to the matching answer from the dataset.
 
+# Demo Link
+https://drive.google.com/file/d/160g6IzZHzImlX7ianteRja1YndQDYclf/view?usp=sharing
+
 # GenAI use
 
 - Tools used: Claude, ChatGPT, Gemini
